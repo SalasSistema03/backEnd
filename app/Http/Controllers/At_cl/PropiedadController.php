@@ -329,6 +329,7 @@ class PropiedadController
             'oferta' => $request->busqueda, // Para que el servicio sepa si es venta o alquiler
             'tipo_inmueble' => $request->inmuebles,
             'ampliar' => $request->ampliar,
+            'propietario_id' => $request->propietario_id,
         ];
 
         // El servicio se encarga de todo: filtrado + ordenamiento
