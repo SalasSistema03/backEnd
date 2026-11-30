@@ -456,6 +456,12 @@ class Propiedad extends Model
                     $query->whereHas('folios', function ($q) use ($filtros) {
                         $q->where('folio', $filtros['codigo']);
                     });
+                } else {
+                    // Búsqueda por propietario: el código puede pertenecer a venta o alquiler.
+                    $query->where(function ($q) use ($filtros) {
+                        $q->where('cod_venta', $filtros['codigo'])
+                            ->orWhere('cod_alquiler', $filtros['codigo']);
+                    });
                 }
             } else {
                 $query->where(function ($q) use ($filtros) {
@@ -463,6 +469,14 @@ class Propiedad extends Model
                         ->orWhere('cod_alquiler', $filtros['codigo']);
                 });
             }
+        }
+
+        // Filtra por propietario activo vinculado a la propiedad.
+        if (!empty($filtros['propietario_id'])) {
+            $query->whereHas('propietarios', function ($q) use ($filtros) {
+                $q->where('padron.id', $filtros['propietario_id'])
+                    ->where('propiedades_padron.baja', 'no');
+            });
         }
 
         // Filtra por calle, tipo de inmueble y zona.
@@ -505,8 +519,8 @@ class Propiedad extends Model
         if (!empty($filtros['desde']) || !empty($filtros['hasta'])) {
             $query->whereHas('precioActual', function ($q) use ($filtros) {
                 $q->where(function ($subQ) use ($filtros) {
-                    // Venta
-                    if (empty($filtros['busqueda']) || $filtros['busqueda'] == 1) {
+                    // Venta (también aplica en búsqueda por propietario, que combina ambos sectores).
+                    if (empty($filtros['busqueda']) || $filtros['busqueda'] == 1 || $filtros['busqueda'] == 4) {
                         $subQ->orWhere(function ($sq1) use ($filtros) {
                             $sq1->whereNotNull('moneda_venta_dolar');
                             if (!empty($filtros['desde'])) {
@@ -518,8 +532,8 @@ class Propiedad extends Model
                         });
                     }
 
-                    // Alquiler
-                    if (empty($filtros['busqueda']) || $filtros['busqueda'] == 2) {
+                    // Alquiler (también aplica en búsqueda por propietario, que combina ambos sectores).
+                    if (empty($filtros['busqueda']) || $filtros['busqueda'] == 2 || $filtros['busqueda'] == 4) {
                         $subQ->orWhere(function ($sq2) use ($filtros) {
                             $sq2->whereNotNull('moneda_alquiler_pesos');
                             if (!empty($filtros['desde'])) {
@@ -539,7 +553,7 @@ class Propiedad extends Model
             $estadosVentaExcluidos = Estado_venta::whereIn('id', ['3', '4', '5', '6', '7'])->pluck('id')->toArray();
             $estadosAlquilerExcluidos = Estado_alquiler::whereIn('id', ['3', '4', '5', '6', '7'])->pluck('id')->toArray();
 
-            if (!empty($filtros['busqueda'])) {
+            if (!empty($filtros['busqueda']) && $filtros['busqueda'] != 4) {
                 if ($filtros['busqueda'] == 1) {
                     // Se excluyen los estados finalizada, baja temporal, reset, retirada y baja.
                     $query->whereNotIn('id_estado_venta', $estadosVentaExcluidos);
@@ -548,6 +562,7 @@ class Propiedad extends Model
                     $query->whereNotIn('id_estado_alquiler', $estadosAlquilerExcluidos);
                 }
             } else {
+                // Sin operación definida o búsqueda por propietario: se combinan venta y alquiler.
                 $query->where(function ($q) use ($estadosVentaExcluidos, $estadosAlquilerExcluidos) {
                     $q->whereNotIn('id_estado_venta', $estadosVentaExcluidos)
                         ->orWhereNotIn('id_estado_alquiler', $estadosAlquilerExcluidos);

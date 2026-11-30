@@ -22,6 +22,7 @@ use App\Models\impuesto\Tgi_padron;
 use App\Models\usuarios_y_permisos\Usuario;
 use App\Services\At_cl\EmpresaPropiedadService;
 use App\Services\At_cl\FiltroPropiedadService;
+use App\Services\At_cl\PermitirAccesoPropiedadService;
 use App\Services\At_cl\PrecioService;
 use App\Services\At_cl\Propiedades_padronService;
 use App\Services\At_cl\PropiedadMediaService;
@@ -313,6 +314,19 @@ class PropiedadController
      */
     public function buscaPropiedad(Request $request, FiltroPropiedadService $filtroService)
     {
+        // El filtro por propietario requiere el botón habilitado en usuarios y permisos.
+        if ($request->busqueda == 4 || $request->filled('propietario_id')) {
+            $tienePermiso = (new PermitirAccesoPropiedadService(auth('api')->id()))
+                ->tieneAcceso('filtrarPropiedadPropietario');
+
+            if (!$tienePermiso) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'No tenés permiso para filtrar propiedades por propietario.',
+                ], 403);
+            }
+        }
+
         // Preparar filtros para el servicio
         $filtros = [
             'busqueda' => $request->busqueda,
@@ -329,6 +343,7 @@ class PropiedadController
             'oferta' => $request->busqueda, // Para que el servicio sepa si es venta o alquiler
             'tipo_inmueble' => $request->inmuebles,
             'ampliar' => $request->ampliar,
+            'propietario_id' => $request->propietario_id,
         ];
 
         // El servicio se encarga de todo: filtrado + ordenamiento
