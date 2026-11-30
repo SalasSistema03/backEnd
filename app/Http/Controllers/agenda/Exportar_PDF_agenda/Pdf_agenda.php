@@ -58,6 +58,24 @@ class Pdf_agenda
                     $query->where('usuario_id', $request->usuario);
                 }
 
+                // Filtro por pertenencia a inmobiliaria. Se resuelve en una consulta
+                // aparte porque clientes vive en mysql5 y notas en mysql6.
+                if ($request->filled('pertenece_a_inmobiliaria') && $request->pertenece_a_inmobiliaria !== 'null') {
+                    $clientesQuery = clientes::query();
+
+                    if ($request->pertenece_a_inmobiliaria === 'N') {
+                        // Los clientes históricos con NULL se consideran "NO".
+                        $clientesQuery->where(function ($q) {
+                            $q->where('pertenece_a_inmobiliaria', 'N')
+                                ->orWhereNull('pertenece_a_inmobiliaria');
+                        });
+                    } else {
+                        $clientesQuery->where('pertenece_a_inmobiliaria', $request->pertenece_a_inmobiliaria);
+                    }
+
+                    $query->whereIn('cliente_id', $clientesQuery->pluck('id_cliente'));
+                }
+
                 $datos = $query->orderBy('fecha', 'desc')->get();
 
                 // OPTIMIZACIÓN DE USUARIOS: Buscamos todos los IDs juntos (usuario_id, creado_por, quien_borro)
@@ -80,12 +98,10 @@ class Pdf_agenda
                     $dato->datos_propiedad = $dato->propiedad;
                 }
 
-                $usuarioNombre = '';
+                $usuarioNombre = 'Todos los usuarios';
                 if ($request->filled('usuario') && $request->usuario !== 'null') {
                     $usuario = Usuario::find($request->usuario);
                     $usuarioNombre = $usuario ? $usuario->username : $request->usuario;
-                } elseif ($datos->isNotEmpty()) {
-                    $usuarioNombre = $datos->first()->nombre_usuario ?: '-';
                 }
 
                 //Log::info($datos);

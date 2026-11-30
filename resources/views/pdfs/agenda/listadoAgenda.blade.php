@@ -50,6 +50,7 @@
                     <th>Descripción</th>
                     @if ($sectorNombre === 'Ventas' || $sectorNombre === 'Alquiler')
                         <th>Cliente</th>
+                        <th>Inmobiliaria</th>
                         <th>Telefono</th>
                         <th>Codigo</th>
                         <th>Direccion</th>
@@ -74,6 +75,13 @@
                         @if ($sectorNombre === 'Ventas' || $sectorNombre === 'Alquiler')
                             <td class = "listado_agenda_texto_una_linea p-1 text-center">
                                 {{ $item['datos_cliente']['nombre'] ?? '-' }}</td>
+                            <td class="listado_agenda_texto_una_linea p-1 text-center">
+                                @if (($item['datos_cliente']['pertenece_a_inmobiliaria'] ?? null) === 'S' && !empty($item['datos_cliente']['nombre_de_inmobiliaria']))
+                                    {{ $item['datos_cliente']['nombre_de_inmobiliaria'] }}
+                                @else
+                                    -
+                                @endif
+                            </td>
                             <td class="listado_agenda_texto_una_linea p-1 text-center">
                                 {{ $item['datos_cliente']['telefono'] ?? '-' }}</td>
                             @if ($sectorNombre === 'Ventas')
