@@ -114,7 +114,7 @@
                 <img src="{{ public_path('image/logo.png') }}" class="logo">
             </div>
             <div class="col-7 d-flex align-items-center justify-content-center">
-                <div class="listado_agenda_titulo_general">Agenda {{ $sectorNombre }} Desde
+                <div class="listado_agenda_titulo_general">Agenda {{ $sectorNombre }} - {{ $usuarioNombre }} Desde
                     {{ \Carbon\Carbon::parse($rangoFechas[0])->format('d/m/Y') }} Hasta
                     {{ \Carbon\Carbon::parse($rangoFechas[1])->format('d/m/Y') }}</div>
             </div>
@@ -154,6 +154,7 @@
                             <th>Codigo</th>
                             <th>Direccion</th>
                             <th>Cliente</th>
+                            <th>Inmobiliaria</th>
                             <th>Telefono</th>
                             <th>Fecha</th>
                             <th>Hora</th>
@@ -178,6 +179,13 @@
                                 </td>
                                 <td class="listado_agenda_texto_una_linea p-1 text-center">
                                     {{ $item['cliente']['nombre'] ?? '' }}</td>
+                                <td class="listado_agenda_texto_una_linea p-1 text-center">
+                                    @if (($item['cliente']['pertenece_a_inmobiliaria'] ?? null) === 'S' && !empty($item['cliente']['nombre_de_inmobiliaria']))
+                                        {{ $item['cliente']['nombre_de_inmobiliaria'] }}
+                                    @else
+                                        -
+                                    @endif
+                                </td>
                                 <td class="listado_agenda_texto_una_linea p-1 text-center">
                                     {{ $item['cliente']['telefono'] ?? '' }}</td>
                                 <td class="listado_agenda_texto_una_linea p-1 text-center">
