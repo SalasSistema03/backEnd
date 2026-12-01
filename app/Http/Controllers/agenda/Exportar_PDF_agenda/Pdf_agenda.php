@@ -58,6 +58,9 @@ class Pdf_agenda
                     $query->where('usuario_id', $request->usuario);
                 }
 
+                // Filtro por pertenencia a inmobiliaria.
+                $this->aplicarFiltroInmobiliaria($query, $request);
+
                 $datos = $query->orderBy('fecha', 'desc')->get();
 
                 // OPTIMIZACIÓN DE USUARIOS: Buscamos todos los IDs juntos (usuario_id, creado_por, quien_borro)
@@ -80,12 +83,10 @@ class Pdf_agenda
                     $dato->datos_propiedad = $dato->propiedad;
                 }
 
-                $usuarioNombre = '';
+                $usuarioNombre = 'Todos los usuarios';
                 if ($request->filled('usuario') && $request->usuario !== 'null') {
                     $usuario = Usuario::find($request->usuario);
                     $usuarioNombre = $usuario ? $usuario->username : $request->usuario;
-                } elseif ($datos->isNotEmpty()) {
-                    $usuarioNombre = $datos->first()->nombre_usuario ?: '-';
                 }
 
                 //Log::info($datos);
@@ -97,6 +98,13 @@ class Pdf_agenda
             } elseif ($pertenece == 'AgendaMuestra') {
 
                 $query->whereNotNull('cliente_id');
+
+                if ($request->filled('usuario') && $request->usuario !== 'null') {
+                    $query->where('usuario_id', $request->usuario);
+                }
+
+                $this->aplicarFiltroInmobiliaria($query, $request);
+
                 //$datos = $query->orderBy('usuario_id', 'asc')->get();
                 $datos = $query
                     ->orderBy('usuario_id', 'asc')
@@ -124,6 +132,12 @@ class Pdf_agenda
                     $dato->nombre_creado_por = $usuarios->get($dato->creado_por, '');
                 }
 
+                $usuarioNombre = 'Todos los usuarios';
+                if ($request->filled('usuario') && $request->usuario !== 'null') {
+                    $usuario = Usuario::find($request->usuario);
+                    $usuarioNombre = $usuario ? $usuario->username : $request->usuario;
+                }
+
                 //Log::info($datos);
                 $html = view('pdfs.agenda.listadoAgenda', compact(
                     'datos',
@@ -131,6 +145,7 @@ class Pdf_agenda
                     'rangoFechas',
                     'sectorNombre',
                     'estado',
+                    'usuarioNombre',
                     'sector',
                     'conteoUsuarios',
                     'conteoFormateado'
@@ -165,5 +180,31 @@ class Pdf_agenda
                 'message' => 'Error al generar el PDF: ' . $e->getMessage()
             ], 500);
         }
+    }
+
+    /**
+     * Filtra las notas por la pertenencia del cliente a una inmobiliaria.
+     * Se resuelve con una consulta aparte porque clientes vive en mysql5
+     * y notas en mysql6.
+     */
+    private function aplicarFiltroInmobiliaria($query, Request $request)
+    {
+        if (! $request->filled('pertenece_a_inmobiliaria') || $request->pertenece_a_inmobiliaria === 'null') {
+            return;
+        }
+
+        $clientesQuery = clientes::query();
+
+        if ($request->pertenece_a_inmobiliaria === 'N') {
+            // Los clientes históricos con NULL se consideran "NO".
+            $clientesQuery->where(function ($q) {
+                $q->where('pertenece_a_inmobiliaria', 'N')
+                    ->orWhereNull('pertenece_a_inmobiliaria');
+            });
+        } else {
+            $clientesQuery->where('pertenece_a_inmobiliaria', $request->pertenece_a_inmobiliaria);
+        }
+
+        $query->whereIn('cliente_id', $clientesQuery->pluck('id_cliente'));
     }
 }

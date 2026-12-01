@@ -29,8 +29,8 @@
     />
     <!-- App -->
     <title>Salas</title>
-    <script type="module" crossorigin src="/assets/index-CLEXTkci.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-sZkV9gNz.css">
+    <script type="module" crossorigin src="/assets/index-D7JRgEIJ.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-B8AyM07N.css">
   </head>
   <body>
     <!-- App Container -->
