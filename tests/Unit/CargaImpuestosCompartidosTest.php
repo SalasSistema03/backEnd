@@ -198,3 +198,133 @@ test('reconoce una carga de gas por código de barras aunque cambie el id', func
     expect($servicio->yaFueCargado($cargas, 501, 8, 2026, 'gas', 'GAS-BARRA-999'))->toBeFalse();
     expect($servicio->yaFueCargado($cargas, 501, 7, 2026, 'gas', 'GAS-BARRA-001'))->toBeFalse();
 });
+
+test('sin folios vigentes conserva el ACTIVO del mismo folio en lugar de devolver vacío', function () {
+    // Ambos contratos están rescindidos antes del mes de vigencia: el fallback debe
+    // conservar el grupo y priorizar el estado ACTIVO.
+    $registros = collect([
+        (object) [
+            'folio' => 77,
+            'estado' => 'MODIFICADO',
+            'empresa' => 1,
+            'comienza' => '2024-05-01',
+            'rescicion' => '2025-03-15',
+        ],
+        (object) [
+            'folio' => 77,
+            'estado' => 'ACTIVO',
+            'empresa' => 1,
+            'comienza' => '2024-05-01',
+            'rescicion' => '2025-04-30',
+        ],
+    ]);
+
+    $seleccionados = (new CargaImpuestoService())->seleccionarFoliosCompartidos(
+        $registros,
+        \Carbon\Carbon::parse('2026-11-01')
+    );
+
+    expect($seleccionados)->toHaveCount(1);
+    expect($seleccionados->first()->folio)->toBe(77);
+    expect($seleccionados->first()->estado)->toBe('ACTIVO');
+});
+
+test('sin folios vigentes conserva un registro por cada folio distinto', function () {
+    $registros = collect([
+        (object) [
+            'folio' => 210,
+            'estado' => 'ACTIVO',
+            'empresa' => 1,
+            'comienza' => '2023-01-10',
+            'rescicion' => '2024-02-29',
+        ],
+        (object) [
+            'folio' => 211,
+            'estado' => 'ACTIVO',
+            'empresa' => 1,
+            'comienza' => '2023-06-01',
+            'rescicion' => '2024-07-31',
+        ],
+    ]);
+
+    $seleccionados = (new CargaImpuestoService())->seleccionarFoliosCompartidos(
+        $registros,
+        \Carbon\Carbon::parse('2026-11-01')
+    );
+
+    expect($seleccionados)->toHaveCount(2);
+    expect($seleccionados->pluck('folio')->all())->toBe([210, 211]);
+});
+
+test('con un contrato vigente y otro rescindido en el mismo folio conserva solo el vigente', function () {
+    $registros = collect([
+        (object) [
+            'folio' => 88,
+            'estado' => 'MODIFICADO',
+            'empresa' => 1,
+            'comienza' => '2024-01-01',
+            'rescicion' => '2026-10-31',
+        ],
+        (object) [
+            'folio' => 88,
+            'estado' => 'ACTIVO',
+            'empresa' => 1,
+            'comienza' => '2026-11-01',
+            'rescicion' => '2027-10-31',
+        ],
+    ]);
+
+    $seleccionados = (new CargaImpuestoService())->seleccionarFoliosCompartidos(
+        $registros,
+        \Carbon\Carbon::parse('2026-11-01')
+    );
+
+    expect($seleccionados)->toHaveCount(1);
+    expect($seleccionados->first()->folio)->toBe(88);
+    expect($seleccionados->first()->estado)->toBe('ACTIVO');
+    expect($seleccionados->first()->comienza)->toBe('2026-11-01');
+});
+
+test('normalizarCompartidosConEstadoPadron reconstruye compartidos desde el padrón cuando viene vacío', function () {
+    $registro = (object) [
+        'compartidos' => '[]',
+        'estado' => null,
+        'padron' => (object) [
+            'folio' => 1983,
+            'estado' => 'ACTIVO',
+            'empresa' => 1,
+            'comienza' => '2025-11-04',
+        ],
+    ];
+
+    $resultado = invocarCargaImpuesto(
+        'normalizarCompartidosConEstadoPadron',
+        collect([$registro]),
+        'tgi'
+    );
+
+    expect($resultado)->toHaveCount(1);
+
+    $compartidos = json_decode($resultado->first()->compartidos, true);
+
+    expect($compartidos)->toBeArray()->toHaveCount(1);
+    expect($compartidos[0]['folio'])->toBe(1983);
+    expect($compartidos[0]['estado'])->toBe('ACTIVO');
+});
+
+test('normalizarCompartidosConEstadoPadron no rompe con compartidos vacío y sin padrón', function () {
+    $registro = (object) [
+        'compartidos' => '[]',
+        'estado' => null,
+        'padron' => null,
+    ];
+
+    $resultado = invocarCargaImpuesto(
+        'normalizarCompartidosConEstadoPadron',
+        collect([$registro]),
+        'tgi'
+    );
+
+    expect($resultado)->toHaveCount(1);
+    expect(json_decode($resultado->first()->compartidos, true))->toBe([]);
+});

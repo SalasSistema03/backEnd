@@ -137,7 +137,8 @@ class CargaImpuestoService
     /**
      * Deja una sola entrada por folio en el campo compartidos y actualiza su estado
      * con el del contrato más reciente del padrón del impuesto.
-     * El cambio se aplica solo en memoria: no modifica la base de datos.
+     * Si compartidos viene vacío, lo reconstruye desde la relación padron para que la
+     * fila conserve folio y estado. El cambio se aplica solo en memoria: no modifica la base de datos.
      */
     private function normalizarCompartidosConEstadoPadron($registros, $impuesto)
     {
@@ -178,8 +179,20 @@ class CargaImpuestoService
         return $registros->map(function ($registro) use ($estadosPorFolio, $impuesto) {
             $compartidos = $this->decodificarCompartidos($registro->compartidos);
 
-            // Sin compartidos válidos se conserva el valor original.
+            // Sin compartidos válidos, se reconstruye un único elemento desde el padrón
+            // para que la fila conserve folio y estado. Solo afecta la respuesta HTTP.
             if (empty($compartidos)) {
+                $padron = $registro->padron;
+
+                if ($padron) {
+                    $registro->compartidos = json_encode([[
+                        'folio'    => $padron->folio,
+                        'estado'   => $registro->estado ?? $padron->estado,
+                        'empresa'  => $padron->empresa,
+                        'comienzo' => $padron->comienza,
+                    ]]);
+                }
+
                 return $registro;
             }
 
@@ -328,33 +341,40 @@ class CargaImpuestoService
     }
 
     /**
-     * Deja una entrada por folio vigente, priorizando ACTIVO y luego el mayor comienza.
+     * Deja una entrada por folio, priorizando ACTIVO y luego el mayor comienza.
+     *
+     * Cuando se recibe una fecha de vigencia (caso de agua), se filtra primero el
+     * conjunto completo: se consideran solo los folios no rescindidos antes del primer
+     * día de ese mes. Si ningún registro del conjunto resulta vigente, se conserva el
+     * conjunto completo como respaldo global para no perder el folio ni su estado en
+     * cargas manuales o por código de barras.
      */
     public function seleccionarFoliosCompartidos($registros, ?Carbon $vigenteDesde = null)
     {
-        return collect($registros)
+        $registros = collect($registros);
+
+        if ($vigenteDesde !== null) {
+            $vigentes = $registros->filter(function ($folio) use ($vigenteDesde) {
+                if (empty($folio->rescicion)) {
+                    return false;
+                }
+
+                return Carbon::parse($folio->rescicion)
+                    ->startOfMonth()
+                    ->greaterThanOrEqualTo($vigenteDesde);
+            });
+
+            // Respaldo global: sin folios vigentes se conserva el conjunto original.
+            if ($vigentes->isNotEmpty()) {
+                $registros = $vigentes;
+            }
+        }
+
+        return $registros
             ->groupBy(fn($item) => (string) $item->folio)
-            ->map(function ($folios) use ($vigenteDesde) {
-                $vigentes = $folios;
-
-                if ($vigenteDesde !== null) {
-                    $vigentes = $folios->filter(function ($folio) use ($vigenteDesde) {
-                        if (empty($folio->rescicion)) {
-                            return false;
-                        }
-
-                        return Carbon::parse($folio->rescicion)
-                            ->startOfMonth()
-                            ->greaterThanOrEqualTo($vigenteDesde);
-                    });
-                }
-
-                if ($vigentes->isEmpty()) {
-                    return null;
-                }
-
-                $activos = $vigentes->where('estado', 'ACTIVO');
-                $candidatos = $activos->isNotEmpty() ? $activos : $vigentes;
+            ->map(function ($folios) {
+                $activos = $folios->where('estado', 'ACTIVO');
+                $candidatos = $activos->isNotEmpty() ? $activos : $folios;
 
                 return $candidatos->sortByDesc('comienza')->first();
             })
