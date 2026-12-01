@@ -234,7 +234,56 @@ class CargaImpuestoService
             ->where('empresa', $empresa)
             ->get();
 
-        return $resultado;
+        return $this->deduplicarRegistrosPadron($resultado, $impuesto);
+    }
+
+    /**
+     * Deduplica en memoria registros de padrón repetidos por contrato.
+     *
+     * Agrupa por folio | empresa | partida normalizada | clave (la clave se omite
+     * para el impuesto 'api', igual que PadronImpuestoService::deduplicarPadronFiltrado).
+     * De cada grupo conserva primero los ACTIVO, luego el mayor 'comienza' y, como
+     * desempate estable, el menor 'id'. Mantiene el orden de primera aparición.
+     */
+    private function deduplicarRegistrosPadron($registros, $impuesto)
+    {
+        return collect($registros)
+            ->groupBy(function ($item) use ($impuesto) {
+                $identidad = [
+                    (string) ($item->folio ?? ''),
+                    (string) ($item->empresa ?? ''),
+                    ltrim(trim((string) ($item->partida ?? '')), '0'),
+                ];
+
+                if ($impuesto !== 'api') {
+                    $identidad[] = (string) ($item->clave ?? '');
+                }
+
+                return implode('|', $identidad);
+            })
+            ->map(function ($grupo) {
+                return $grupo->sort(function ($a, $b) {
+                    // Prioridad absoluta para el estado ACTIVO.
+                    $aActivo = ($a->estado ?? null) === 'ACTIVO';
+                    $bActivo = ($b->estado ?? null) === 'ACTIVO';
+                    if ($aActivo !== $bActivo) {
+                        return $aActivo ? -1 : 1;
+                    }
+
+                    // Mayor 'comienza' primero (fechas Y-m-d comparables como texto).
+                    $comparacionComienzo = strcmp(
+                        (string) ($b->comienza ?? ''),
+                        (string) ($a->comienza ?? '')
+                    );
+                    if ($comparacionComienzo !== 0) {
+                        return $comparacionComienzo;
+                    }
+
+                    // Desempate estable: menor 'id'.
+                    return (int) ($a->id ?? PHP_INT_MAX) <=> (int) ($b->id ?? PHP_INT_MAX);
+                })->first();
+            })
+            ->values();
     }
 
 
