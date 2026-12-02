@@ -10,8 +10,8 @@ use App\Models\sys\Contratos_cabecera_sys;
 use App\Models\sys\Contratos_detalle_sys;
 use App\Models\At_cl\Empresas_propiedades;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Http\Request;
+use App\Models\At_cl\HistorialRedesSocialesVenta;
+use App\Models\At_cl\HistorialRedesSocialesAlquiler;
 
 class PropiedadService
 {
@@ -649,4 +649,42 @@ class PropiedadService
         //Log::info($resultado);
         return response()->json($resultado);
     }
+
+
+
+    public function guardarHistorialRedesSocialesVenta(
+        int $id_propiedad,
+        string $tipo,
+        ?string $fechaAnterior,
+        ?string $fechaNueva,
+        ?int $usuario_id
+    ): void {
+        if ($fechaAnterior != $fechaNueva && !empty($fechaNueva)) {
+            HistorialRedesSocialesVenta::create([
+                'id_propiedad' => $id_propiedad,
+                'tipo'         => $tipo,
+                'fecha'        => $fechaNueva,
+                'id_usuarios'  => $usuario_id,
+            ]);
+        }
+    }
+
+
+    public function guardarHistorialRedesSocialesAlquiler(
+        int $id_propiedad,
+        string $tipo,
+        ?string $fechaAnterior,
+        ?string $fechaNueva,
+        ?int $usuario_id
+    ): void {
+        if ($fechaAnterior != $fechaNueva && !empty($fechaNueva)) {
+            HistorialRedesSocialesAlquiler::create([
+                'id_propiedad' => $id_propiedad,
+                'tipo'         => $tipo,
+                'fecha'        => $fechaNueva,
+                'id_usuarios'  => $usuario_id,
+            ]);
+        }
+    }
+
 }
