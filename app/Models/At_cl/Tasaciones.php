@@ -28,6 +28,8 @@ class Tasaciones extends Model
         'costo_tasacion',
         'observaciones',
         'folio',
+        'm2_lote',
+        'm2_cub',
         'tasacion_informada_prop',
         'piso',
         'departamento',

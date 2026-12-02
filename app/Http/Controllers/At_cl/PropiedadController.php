@@ -236,6 +236,46 @@ class PropiedadController
             // Crear la propiedad usando el servicio
             $propiedad_creada = (new PropiedadService)->crearPropiedad($datos, $id);
 
+            if (!empty($venta['flyer_v'])) {
+                $this->propiedadService->guardarHistorialRedesSocialesVenta(
+                    $propiedad_creada->id,
+                    'flyer_v',
+                    null,
+                    $venta['flyer_v'],
+                    $id
+                );
+            }
+
+            if (!empty($venta['reel_v'])) {
+                $this->propiedadService->guardarHistorialRedesSocialesVenta(
+                    $propiedad_creada->id,
+                    'reel_v',
+                    null,
+                    $venta['reel_v'],
+                    $id
+                );
+            }
+
+            if (!empty($alquiler['flyer_a'])) {
+                $this->propiedadService->guardarHistorialRedesSocialesAlquiler(
+                    $propiedad_creada->id,
+                    'flyer_a',
+                    null,
+                    $alquiler['flyer_a'],
+                    $id
+                );
+            }
+
+            if (!empty($alquiler['reel_a'])) {
+                $this->propiedadService->guardarHistorialRedesSocialesAlquiler(
+                    $propiedad_creada->id,
+                    'reel_a',
+                    null,
+                    $alquiler['reel_a'],
+                    $id
+                );
+            }
+
             // Log::info('Propiedad creada: ' . $propiedad_creada->id);
             // Log::info('DB_DATABASE: ' . config('database.connections.mysql.database'));
             // Log::info('DB_HOST: ' . config('database.connections.mysql.host'));
@@ -728,8 +768,54 @@ class PropiedadController
                 ]);
             }
 
+            $flyerVAnterior = $propiedad->flyer_v;
+            $reelVAnterior  = $propiedad->reel_v;
+            $flyerAAnterior = $propiedad->flyer_a;
+            $reelAAnterior  = $propiedad->reel_a;
+
             if (! empty($updates)) {
                 $propiedad->update([...$updates, 'updated_at' => now()]);
+            }
+
+            // 2. DESPUÉS de $propiedad->update(...)
+            if (array_key_exists('flyer_v', $updates)) {
+                $this->propiedadService->guardarHistorialRedesSocialesVenta(
+                    $propiedad->id,
+                    'flyer_v',
+                    $flyerVAnterior,
+                    $updates['flyer_v'],
+                    $usuario_id
+                );
+            }
+
+            if (array_key_exists('reel_v', $updates)) {
+                $this->propiedadService->guardarHistorialRedesSocialesVenta(
+                    $propiedad->id,
+                    'reel_v',
+                    $reelVAnterior,
+                    $updates['reel_v'],
+                    $usuario_id
+                );
+            }
+
+            if (array_key_exists('flyer_a', $updates)) {
+                $this->propiedadService->guardarHistorialRedesSocialesAlquiler(
+                    $propiedad->id,
+                    'flyer_a',
+                    $flyerAAnterior,
+                    $updates['flyer_a'],
+                    $usuario_id
+                );
+            }
+
+            if (array_key_exists('reel_a', $updates)) {
+                $this->propiedadService->guardarHistorialRedesSocialesAlquiler(
+                    $propiedad->id,
+                    'reel_a',
+                    $reelAAnterior,
+                    $updates['reel_a'],
+                    $usuario_id
+                );
             }
 
             $precioActual = $propiedad->precioActual;
