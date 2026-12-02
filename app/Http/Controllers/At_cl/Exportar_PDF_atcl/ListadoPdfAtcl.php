@@ -1093,9 +1093,10 @@ class ListadoPdfAtcl
      * usa el cliente del criterio; los demás filtros son opcionales y se aplican solo si llegan con valor.
      *
      * @param  \Illuminate\Http\Request  $request  Puede incluir asesor_id, zona_id, tipo, cantidad_dormitorios,
-     *                                             estado (id_categoria), precio_minimo y precio_maximo.
-     * @return \Illuminate\Http\JsonResponse  Objeto con "total" y "data" (una fila por criterio).
-     */
+         *                                             estado (id_categoria), precio_minimo y precio_maximo.
+         *                                             También puede incluir desde y hasta para filtrar por fecha_criterio_venta.
+         * @return \Illuminate\Http\JsonResponse  Objeto con "total" y "data" (una fila por criterio).
+         */
     public function criteriosActivosListado(Request $request)
     {
         $query = CriterioBusquedaVenta::where('estado_criterio_venta', 'Activo')
@@ -1132,6 +1133,17 @@ class ListadoPdfAtcl
             $query->where('precio_hasta', '>=', $precioMin);
         } elseif ($precioMax) {
             $query->where('precio_hasta', '<=', $precioMax);
+        }
+
+        // Filtro por fecha del criterio (fecha_criterio_venta). Cada límite es opcional.
+        $fechaDesde = $request->input('desde');
+        $fechaHasta = $request->input('hasta');
+        if ($fechaDesde && $fechaHasta) {
+            $query->whereBetween('fecha_criterio_venta', [$fechaDesde, $fechaHasta]);
+        } elseif ($fechaDesde) {
+            $query->where('fecha_criterio_venta', '>=', $fechaDesde);
+        } elseif ($fechaHasta) {
+            $query->where('fecha_criterio_venta', '<=', $fechaHasta);
         }
 
         $criterios = $query->orderBy('id_categoria', 'desc')->get();
