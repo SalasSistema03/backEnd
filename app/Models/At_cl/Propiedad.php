@@ -827,4 +827,28 @@ class Propiedad extends Model
 
         return $propiedad;
     }
+
+
+
+    /**
+     * Historial de cambios en fechas de redes sociales de venta (flyer_v, reel_v).
+     *
+     * @return \Illuminate\Database\Eloquent\Relations\HasMany
+     */
+    public function historialRedesSocialesVenta()
+    {
+        return $this->hasMany(historialRedesSocialesVenta::class, 'id_propiedad')
+            ->orderByDesc('id');
+    }
+
+    /**
+     * Historial de cambios en fechas de redes sociales de alquiler (flyer_a, reel_a).
+     *
+     * @return \Illuminate\Database\Eloquent\Relations\HasMany
+     */
+    public function historialRedesSocialesAlquiler()
+    {
+        return $this->hasMany(HistorialRedesSocialesAlquiler::class, 'id_propiedad')
+            ->orderByDesc('id');
+    }
 }

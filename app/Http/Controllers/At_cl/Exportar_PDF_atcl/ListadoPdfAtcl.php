@@ -21,6 +21,7 @@ use App\Models\cliente\Clientes;
 use App\Models\At_cl\Tipo_inmueble;
 use App\Services\At_cl\Exportar_PDF_atcl\PdfVentaService;
 use Illuminate\Support\Carbon;
+use App\Models\At_cl\HistorialRedesSocialesVenta;
 
 class ListadoPdfAtcl
 {
@@ -1049,6 +1050,45 @@ class ListadoPdfAtcl
                 'pertenece',
                 'sector',
                 'contadorTasaciones'
+            ))->render();
+        }
+
+        if ($pertenece === 'listadoRedesSociales') {
+            $query = HistorialRedesSocialesVenta::with([
+                'propiedad.calle',
+                'usuario',
+            ])->whereHas('propiedad', function ($q) use ($request) {
+                $q->whereNotNull('cod_venta');
+
+                if ($request->filled('codigo')) {
+                    $q->where('cod_venta', $request->codigo);
+                }
+            });
+
+            if ($request->filled('desde')) {
+                $query->whereDate('fecha', '>=', $request->desde);
+            }
+
+            if ($request->filled('hasta')) {
+                $query->whereDate('fecha', '<=', $request->hasta);
+            }
+
+            $redesSociales = $query->orderByDesc('fecha')
+                ->orderByDesc('id')
+                ->get();
+
+            $contadorRedes = $redesSociales->count();
+
+            $usuario_id = auth('api')->id();
+            $authUser = $usuario_id ? Usuario::find($usuario_id) : null;
+            $username = $authUser->username ?? '-';
+
+            $html = view('pdfs.atcl.listadoPropiedad', compact(
+                'redesSociales',
+                'username',
+                'pertenece',
+                'sector',
+                'contadorRedes'
             ))->render();
         }
 
