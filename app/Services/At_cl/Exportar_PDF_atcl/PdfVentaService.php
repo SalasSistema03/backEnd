@@ -23,6 +23,7 @@ class PdfVentaService
             ->where('criterio_busqueda_venta.estado_criterio_venta', 'Activo')
             ->select(
                 'clientes.id_cliente',
+                'clientes.id_asesor_venta',
                 'clientes.nombre',
                 'clientes.telefono',
                 'clientes.nombre_de_inmobiliaria',

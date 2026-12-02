@@ -1095,12 +1095,12 @@ class ListadoPdfAtcl
      * @param  \Illuminate\Http\Request  $request  Puede incluir asesor_id, zona_id, tipo, cantidad_dormitorios,
          *                                             estado (id_categoria), precio_minimo y precio_maximo.
          *                                             También puede incluir desde y hasta para filtrar por fecha_criterio_venta.
-         * @return \Illuminate\Http\JsonResponse  Objeto con "total" y "data" (una fila por criterio).
+         * @return \Illuminate\Http\JsonResponse  Objeto con "total" y "data" (una fila por cliente agrupado).
          */
     public function criteriosActivosListado(Request $request)
     {
         $query = CriterioBusquedaVenta::where('estado_criterio_venta', 'Activo')
-            ->with(['tipoInmueble', 'zona', 'cliente']);
+            ->with(['tipoInmueble', 'zona', 'cliente.asesor.usuario']);
 
         // Sin asesor seleccionado ("Todos") no se restringe por cliente.
         if (!empty($request->asesor_id)) {
@@ -1148,18 +1148,62 @@ class ListadoPdfAtcl
 
         $criterios = $query->orderBy('id_categoria', 'desc')->get();
 
-        $filas = $criterios->map(function ($criterio) {
+        // Agrupa por cliente: un cliente con varios criterios activos ocupa una sola fila.
+        $filas = $criterios->groupBy('id_cliente')->map(function ($grupo) {
+            // Junta los valores distintos del grupo separados por " / "; sin datos devuelve "-".
+            $unir = function ($valores) {
+                $distintos = collect($valores)
+                    ->filter(function ($valor) {
+                        return $valor !== null && $valor !== '';
+                    })
+                    ->unique()
+                    ->values();
+
+                return $distintos->isEmpty() ? '-' : implode(' / ', $distintos->all());
+            };
+
+            $primero = $grupo->first();
+
+            // Detalle de cada criterio que compone la fila del cliente.
+            $detalle = $grupo->map(function ($criterio) {
+                return [
+                    'id_criterio_venta' => $criterio->id_criterio_venta,
+                    'tipo_inmueble' => $criterio->tipoInmueble->inmueble ?? '-',
+                    'categoria' => $criterio->id_categoria ?? '-',
+                    'zona' => $criterio->zona->name ?? '-',
+                    'cant_dormitorios' => $criterio->cant_dormitorios ?? '-',
+                    'cochera' => $criterio->cochera ?? '-',
+                    'precio' => $criterio->precio_hasta ?? '-',
+                    'asesor' => $criterio->cliente?->asesor?->usuario?->username ?? '-',
+                ];
+            })->values();
+
             return [
-                'id_criterio_venta' => $criterio->id_criterio_venta,
-                'asesor_id' => $criterio->cliente->id_asesor_venta ?? null,
-                'cliente' => $criterio->cliente->nombre ?? '-',
-                'telefono' => $criterio->cliente->telefono ?? '-',
-                'tipo_inmueble' => $criterio->tipoInmueble->inmueble ?? '-',
-                'categoria' => $criterio->id_categoria ?? '-',
-                'zona' => $criterio->zona->name ?? '-',
-                'cant_dormitorios' => $criterio->cant_dormitorios ?? '-',
-                'cochera' => $criterio->cochera ?? '-',
-                'precio' => $criterio->precio_hasta ?? '-',
+                'id_cliente' => $primero->id_cliente ?? null,
+                'cliente' => $primero->cliente->nombre ?? '-',
+                'telefono' => $primero->cliente->telefono ?? '-',
+                'asesor_id' => $primero->cliente->id_asesor_venta ?? null,
+                'asesor' => $primero->cliente?->asesor?->usuario?->username ?? '-',
+                'tipo_inmueble' => $unir($grupo->map(function ($criterio) {
+                    return $criterio->tipoInmueble->inmueble ?? null;
+                })),
+                'categoria' => $unir($grupo->map(function ($criterio) {
+                    return $criterio->id_categoria;
+                })),
+                'zona' => $unir($grupo->map(function ($criterio) {
+                    return $criterio->zona->name ?? null;
+                })),
+                'cant_dormitorios' => $unir($grupo->map(function ($criterio) {
+                    return $criterio->cant_dormitorios;
+                })),
+                'cochera' => $unir($grupo->map(function ($criterio) {
+                    return $criterio->cochera;
+                })),
+                'precio' => $unir($grupo->map(function ($criterio) {
+                    return $criterio->precio_hasta;
+                })),
+                'total_criterios' => $grupo->count(),
+                'criterios' => $detalle,
             ];
         })->values();
 
@@ -1261,19 +1305,34 @@ class ListadoPdfAtcl
     }
 
     /**
-     * Devuelve en JSON los datos de conversación de un criterio puntual.
+     * Devuelve en JSON los datos de conversación de un criterio puntual o de un cliente completo.
      * Usado por el modal del front en lugar del PDF.
      */
     public function conversacionesJson(Request $request)
     {
         $clientes = (new PdfVentaService())->ObtenerClientesAsesor($request->asesor_id);
 
-        if ($request->filled('id_criterio_venta')) {
+        // Con id_cliente se traen todos los criterios activos del cliente; si no, se mantiene el filtro por criterio.
+        if ($request->filled('id_cliente')) {
+            $clientes = $clientes->where('id_cliente', (int) $request->id_cliente)->values();
+        } elseif ($request->filled('id_criterio_venta')) {
             $clientes = $clientes->where('id_criterio_venta', (int) $request->id_criterio_venta)->values();
         }
 
         $historialConversacion = (new PdfVentaService())->ObtenerHistorialConversacion($clientes);
         $datosTotales = (new PdfVentaService())->CombinarDatos($clientes, $historialConversacion);
+
+        // Resuelve una sola vez el username de cada asesor involucrado.
+        $usernames = Usuario::whereIn('id', $clientes->pluck('id_asesor_venta')->unique())
+            ->pluck('username', 'id');
+
+        // Agrega el username del asesor a cada elemento del resultado agrupado por cliente.
+        $datosTotales = $datosTotales->map(function ($items) use ($usernames) {
+            return $items->map(function ($item) use ($usernames) {
+                $item['asesor'] = $usernames[$item['cliente']->id_asesor_venta] ?? '-';
+                return $item;
+            })->values();
+        });
 
         return response()->json($datosTotales);
     }
