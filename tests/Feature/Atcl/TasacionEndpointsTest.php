@@ -33,6 +33,8 @@ function payloadDesdeFront(): array
         'departamento' => 'A',
         'localidadId' => 3,
         'folio' => 12345,
+        'm2Lote' => 500,
+        'm2Cub' => 300,
         'propietarioId' => 7,
         'propietario' => 'Perez, Juan',
         'ingreso' => 'Presencial',
@@ -73,6 +75,8 @@ describe('POST /api/v1/propiedad/tasacion (crear)', function () {
             'departamento' => 'A',
             'id_localidad' => 3,
             'folio' => 12345,
+            'm2_lote' => 500,
+            'm2_cub' => 300,
             'propietario' => 7,
             'origen' => 'Presencial',
             'tipo_tasacion' => 'Venta',
@@ -136,6 +140,8 @@ describe('POST /api/v1/propiedad/tasacion/{id} (actualizar)', function () {
         $payload['numeroCalle'] = '9999';
         $payload['tipoTasacion'] = 'Alquiler y Venta';
         $payload['tasacionInformada'] = 'Cancelado';
+        $payload['m2Lote'] = 650;
+        $payload['m2Cub'] = 420;
 
         $response = $this->postJson("/api/v1/propiedad/tasacion/{$id}", $payload);
 
@@ -148,6 +154,8 @@ describe('POST /api/v1/propiedad/tasacion/{id} (actualizar)', function () {
             'numero_calle' => '9999',
             'tipo_tasacion' => 'Alquiler y Venta',
             'tasacion_informada_prop' => 'Cancelado',
+            'm2_lote' => 650,
+            'm2_cub' => 420,
         ]);
     });
 
