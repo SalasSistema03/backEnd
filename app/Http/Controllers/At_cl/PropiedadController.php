@@ -1261,15 +1261,31 @@ class PropiedadController
                     ->where('empresa', $folio->empresa_id)
                     ->get();
 
-                foreach ($padronData as $item) {
-                    // Obtener última carga
-                    $ultimaCarga = $this->obtenerUltimaCargaImpuesto(
-                        $config['carga_model'],
-                        $folio->folio,
-                        $folio->empresa_id
-                    );
-                    //Log::info('informacion de ultimacargar', [$ultimaCarga]);
+                // El padrón conserva registros históricos por contrato, por lo que un mismo
+                // impuesto puede repetirse con idénticos datos visibles. Se conserva un único
+                // registro por combinación de partida, clave y administrador.
+                $padronData = $padronData->unique(function ($item) use ($config) {
+                    return implode('|', [
+                        $item->partida,
+                        $item->administra,
+                        in_array('clave', $config['fields']) ? $item->clave : '',
+                    ]);
+                });
 
+                if ($padronData->isEmpty()) {
+                    continue;
+                }
+
+                // La última carga depende únicamente del folio y la empresa,
+                // por lo que se consulta una sola vez por tipo de impuesto.
+                $ultimaCarga = $this->obtenerUltimaCargaImpuesto(
+                    $config['carga_model'],
+                    $folio->folio,
+                    $folio->empresa_id
+                );
+                //Log::info('informacion de ultimacargar', [$ultimaCarga]);
+
+                foreach ($padronData as $item) {
                     // Construir datos del impuesto
                     $impuestoItem = [
                         'tipo' => $tipo,
