@@ -220,24 +220,25 @@ class ExpensasService
             'exp_administrador_consorcio.nombre',
         ];
 
-        // Si llega mes y año, traemos el broche ya cargado para ese período (si existe).
-        if ($mes && $anio) {
-            $query->leftJoin('exp_broche', function ($join) use ($mes, $anio) {
-                $join->on('exp_broche.unidad', '=', 'exp_unidades.id')
-                    ->whereMonth('exp_broche.vencimiento', $mes)
-                    ->whereYear('exp_broche.vencimiento', $anio);
-            });
+            // Si llega mes y año, traemos el broche ya cargado para ese período (si existe).
+            if ($mes && $anio) {
+                $query->leftJoin('exp_broche', function ($join) use ($mes, $anio) {
+                    $join->on('exp_broche.unidad', '=', 'exp_unidades.id')
+                        ->whereMonth('exp_broche.vencimiento', $mes)
+                        ->whereYear('exp_broche.vencimiento', $anio);
+                });
 
-            $columnas = array_merge($columnas, [
-                'exp_broche.vencimiento as broche_vencimiento',
-                'exp_broche.periodo as broche_periodo',
-                'exp_broche.anio as broche_anio',
-                'exp_broche.extraordinaria as broche_extraordinaria',
-                'exp_broche.ordinaria as broche_ordinaria',
-                'exp_broche.redondeo as broche_redondeo',
-                'exp_broche.total as broche_total',
-            ]);
-        }
+                $columnas = array_merge($columnas, [
+                    'exp_broche.id as broche_id',
+                    'exp_broche.vencimiento as broche_vencimiento',
+                    'exp_broche.periodo as broche_periodo',
+                    'exp_broche.anio as broche_anio',
+                    'exp_broche.extraordinaria as broche_extraordinaria',
+                    'exp_broche.ordinaria as broche_ordinaria',
+                    'exp_broche.redondeo as broche_redondeo',
+                    'exp_broche.total as broche_total',
+                ]);
+            }
 
         $query->select($columnas);
 
