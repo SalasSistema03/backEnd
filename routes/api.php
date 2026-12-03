@@ -151,6 +151,10 @@ Route::prefix('v1')->group(function () {
         Route::post('turnos/cargar', [TurnoController::class, 'postCargarTurnoController']);
         Route::put('turnos/finalizar/{id}', [TurnoController::class, 'finalizarturno']);
         Route::put('turnos/llamar/{id}', [TurnoController::class, 'putLlamarTurno']);
+        Route::get('turnos/notificaciones-pendientes', [TurnoController::class, 'getNotificacionesPendientes']);
+        Route::get('turnos/notificaciones-permisos', [TurnoController::class, 'getMisPermisosNotificacion']);
+        Route::get('turnos/notificaciones-permisos/{usuarioId}', [TurnoController::class, 'getSectoresNotificacionUsuario']);
+        Route::post('turnos/notificaciones-permisos/{usuarioId}', [TurnoController::class, 'guardarSectoresNotificacionUsuario']);
 
         // CONTABLE - SELLADO (URL: api/v1/sellado)
         Route::get('sellado', [SelladoController::class, 'getDatosSelladoController']);

@@ -2,10 +2,9 @@
 
 namespace App\Http\Controllers\turnos;
 
-use App\Models\turnos\Turno;
-use App\Models\turnos\Sector;
 use Illuminate\Http\Request;
 use App\Services\accessService;
+use App\Services\turno\NotificacionTurnoService;
 use App\Services\turno\SectoresService;
 use App\Services\turno\TurnoService;
 use Exception;
@@ -88,6 +87,97 @@ class TurnoController
         }catch(Exception $e){
             return response()->json(['error' => $e->getMessage()], 500);
         }
+    }
+
+    public function getNotificacionesPendientes()
+    {
+        try {
+            $usuarioId = auth('api')->id();
+
+            if (! $usuarioId) {
+                return response()->json(['error' => 'Usuario no autenticado'], 401);
+            }
+
+            $turnos = (new NotificacionTurnoService())->getTurnosPendientes((int) $usuarioId);
+
+            return response()->json($turnos);
+        } catch (Exception $e) {
+            return response()->json(['error' => $e->getMessage()], 500);
+        }
+    }
+
+    public function getMisPermisosNotificacion()
+    {
+        try {
+            $usuarioId = auth('api')->id();
+
+            if (! $usuarioId) {
+                return response()->json(['error' => 'Usuario no autenticado'], 401);
+            }
+
+            return response()->json(
+                (new NotificacionTurnoService())->getConfiguracion((int) $usuarioId)
+            );
+        } catch (Exception $e) {
+            return response()->json(['error' => $e->getMessage()], 500);
+        }
+    }
+
+    public function getSectoresNotificacionUsuario($usuarioId)
+    {
+        try {
+            if (! $this->puedeGestionarNotificaciones((int) $usuarioId)) {
+                return response()->json(['error' => 'No tiene permisos para ver esta configuración'], 403);
+            }
+
+            return response()->json(
+                (new NotificacionTurnoService())->getConfiguracion((int) $usuarioId)
+            );
+        } catch (Exception $e) {
+            return response()->json(['error' => $e->getMessage()], 500);
+        }
+    }
+
+    public function guardarSectoresNotificacionUsuario(Request $request, $usuarioId)
+    {
+        $validated = $request->validate([
+            'activo' => 'required|boolean',
+            'sectores' => 'present|array',
+            'sectores.*' => 'integer|min:1',
+        ]);
+
+        try {
+            if (! $this->puedeGestionarNotificaciones((int) $usuarioId)) {
+                return response()->json(['error' => 'No tiene permisos para modificar esta configuración'], 403);
+            }
+
+            $configuracion = (new NotificacionTurnoService())->guardarConfiguracion(
+                (int) $usuarioId,
+                (bool) $validated['activo'],
+                $validated['sectores']
+            );
+
+            return response()->json([
+                'message' => 'Configuración de notificaciones actualizada correctamente',
+                ...$configuracion,
+            ]);
+        } catch (Exception $e) {
+            return response()->json(['error' => $e->getMessage()], 500);
+        }
+    }
+
+    /**
+     * Un usuario puede gestionar su propia configuracion; un admin, la de cualquiera.
+     */
+    private function puedeGestionarNotificaciones(int $usuarioId): bool
+    {
+        $usuario = auth('api')->user();
+
+        if (! $usuario) {
+            return false;
+        }
+
+        return (int) $usuario->id === $usuarioId || (int) $usuario->admin === 1;
     }
 
 }
