@@ -317,7 +317,16 @@ class ExpensasService
 
 
 
-    public function obtenerDatosBrochePdf($mes, $anio, $administrador = null)
+    /**
+     * Obtiene los datos de broches de expensas para generar el PDF, filtrando por período y opcionalmente por administrador o consorcio.
+     *
+     * @param  int|string       $mes            Mes de vencimiento a consultar.
+     * @param  int|string       $anio           Año de vencimiento a consultar.
+     * @param  int|string|null  $administrador  ID del administrador de consorcio (opcional).
+     * @param  int|string|null  $consorcio      ID del edificio/consorcio (opcional).
+     * @return \Illuminate\Support\Collection
+     */
+    public function obtenerDatosBrochePdf($mes, $anio, $administrador = null, $consorcio = null)
     {
         return DB::connection('mysql9')->table('exp_broche')
             ->leftJoin('exp_unidades', 'exp_broche.unidad', '=', 'exp_unidades.id')
@@ -343,6 +352,10 @@ class ExpensasService
             // Agrega el filtro del administrador solo cuando se recibe un valor.
             ->when($administrador, function ($query) use ($administrador) {
                 return $query->where('exp_administrador_consorcio.id', $administrador);
+            })
+            // Agrega el filtro del consorcio (edificio) solo cuando se recibe un valor.
+            ->when($consorcio, function ($query) use ($consorcio) {
+                return $query->where('exp_edificios.id', $consorcio);
             })
             ->orderBy('exp_administrador_consorcio.id')
             ->orderBy('exp_edificios.id')
