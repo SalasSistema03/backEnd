@@ -150,21 +150,31 @@ class ExpensasService
 
 
     // Operaciones de consulta, creación, actualización y eliminación de broches.
-    public function getBrochesService(?int $mes = null, ?int $anio = null): array
+    /**
+     * Obtiene los catálogos y broches de expensas para un período dado, con filtro opcional de búsqueda.
+     *
+     * @param int|null $mes Mes del vencimiento a consultar (por defecto el mes actual).
+     * @param int|null $anio Año del vencimiento a consultar (por defecto el año actual).
+     * @param string|null $busqueda Término opcional para filtrar por folio o tipo de unidad.
+     * @return array Arreglo con edificios, empresas, broches y período actual.
+     */
+    public function getBrochesService(?int $mes = null, ?int $anio = null, ?string $busqueda = null): array
     {
         // Usa el período actual cuando la consulta no recibe mes o año.
         $mes = $mes ?? now()->month;
         $anio = $anio ?? now()->year;
+        $terminoBusqueda = trim((string) $busqueda);
 
         $edificios = Exp_edificio::all();
         $empresas = Exp_administrador_consorcio::orderBy('nombre', 'asc')->get();
 
         // Consulta la conexión mysql9 con el período recibido o con el período actual.
-        $broches = DB::connection('mysql9')
+        $query = DB::connection('mysql9')
             ->table('exp_broche')
             ->leftJoin('exp_unidades', 'exp_broche.unidad', '=', 'exp_unidades.id')
-            ->leftJoin('exp_administrador_consorcio', 'exp_broche.administra', '=', 'exp_administrador_consorcio.id')
             ->leftJoin('exp_edificios', 'exp_unidades.id_edificio', '=', 'exp_edificios.id')
+            // El administrador se toma del edificio para reflejar el actual y no el guardado en el broche.
+            ->leftJoin('exp_administrador_consorcio', 'exp_edificios.id_administrador_consorcio', '=', 'exp_administrador_consorcio.id')
             ->leftJoin('exp_unidades_sys', 'exp_unidades.id_casa', '=', 'exp_unidades_sys.casa')
             ->select(
                 'exp_broche.*',
@@ -180,8 +190,18 @@ class ExpensasService
                 'exp_unidades_sys.id as id_unidades_sys'
             )
             ->whereMonth('exp_broche.vencimiento', $mes)
-            ->whereYear('exp_broche.vencimiento', $anio)
-            ->get();
+            ->whereYear('exp_broche.vencimiento', $anio);
+
+        // Aplica el filtro de búsqueda sobre folio o tipo de unidad solo cuando el término no es vacío.
+        if ($terminoBusqueda !== '') {
+            $like = '%' . $terminoBusqueda . '%';
+            $query->where(function ($subQuery) use ($like) {
+                $subQuery->where('exp_unidades_sys.folio', 'LIKE', $like)
+                    ->orWhere('exp_unidades.tipo', 'LIKE', $like);
+            });
+        }
+
+        $broches = $query->get();
 
         // Devuelve los catálogos, broches y período para que el controlador arme la respuesta.
         return [
@@ -330,8 +350,9 @@ class ExpensasService
     {
         return DB::connection('mysql9')->table('exp_broche')
             ->leftJoin('exp_unidades', 'exp_broche.unidad', '=', 'exp_unidades.id')
-            ->leftJoin('exp_administrador_consorcio', 'exp_broche.administra', '=', 'exp_administrador_consorcio.id')
             ->leftJoin('exp_edificios', 'exp_unidades.id_edificio', '=', 'exp_edificios.id')
+            // El administrador se toma del edificio para reflejar el actual y no el guardado en el broche.
+            ->leftJoin('exp_administrador_consorcio', 'exp_edificios.id_administrador_consorcio', '=', 'exp_administrador_consorcio.id')
             ->leftJoin('exp_unidades_sys', 'exp_unidades.id_casa', '=', 'exp_unidades_sys.casa')
             ->select(
                 'exp_unidades_sys.folio',
@@ -343,6 +364,10 @@ class ExpensasService
                 'exp_edificios.altura as altura_edificio',
                 'exp_administrador_consorcio.direccion as direccion_administra',
                 'exp_administrador_consorcio.altura as altura_administra',
+                // Alias explícitos para evitar colisión de CUIT entre administrador y edificio.
+                'exp_administrador_consorcio.cuit as administrador_cuit',
+                'exp_edificios.cuit as edificio_cuit',
+                'exp_edificios.titular as edificio_titular',
                 'exp_unidades.piso',
                 'exp_unidades.depto',
                 'exp_unidades.observaciones'

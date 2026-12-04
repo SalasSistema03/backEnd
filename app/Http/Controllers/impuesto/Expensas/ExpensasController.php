@@ -263,6 +263,12 @@ class ExpensasController extends Controller
 
 
     /* BROCHES */
+    /**
+     * Obtiene el padrón de broches filtrado opcionalmente por mes, año y término de búsqueda.
+     *
+     * @param Request $request Solicitud HTTP con parámetros de consulta opcionales (mes, anio, busqueda).
+     * @return \Illuminate\Http\JsonResponse Respuesta JSON con catálogos y broches del período.
+     */
     public function getBrochesController(Request $request)
     {
         try {
@@ -273,12 +279,13 @@ class ExpensasController extends Controller
         }
         */
 
-            // Capturamos mes y año de la URL si vienen (ej: ?mes=5&anio=2026)
+            // Capturamos mes, año y búsqueda de la URL si vienen (ej: ?mes=5&anio=2026&busqueda=abc)
             $mes = $request->query('mes');
             $anio = $request->query('anio');
+            $busqueda = $request->query('busqueda');
 
             // Llamamos al servicio
-            $datos = $this->ExpensasService->getBrochesService($mes, $anio);
+            $datos = $this->ExpensasService->getBrochesService($mes, $anio, $busqueda);
 
             return response()->json([
                 'status' => 'success',

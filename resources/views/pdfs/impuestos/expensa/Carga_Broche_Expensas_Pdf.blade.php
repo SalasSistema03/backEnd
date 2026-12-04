@@ -121,7 +121,7 @@
             {{-- Información del Administrador --}}
             <h2>{{ $nombreAdmin }}</h2>
             <p>
-                <strong>CUIT:</strong> {{ $primerItem->cuit }} &nbsp;&nbsp; &nbsp;&nbsp;
+                <strong>CUIT:</strong> {{ $primerItem->administrador_cuit }} &nbsp;&nbsp; &nbsp;&nbsp;
                 <strong>Dirección:</strong> {{ $primerItem->direccion_administra }} {{ $primerItem->altura_administra }}
             </p>
 
@@ -130,6 +130,13 @@
                 <strong>Método Pago:</strong> {{ $primerItem->metodo_pago ?? 'No especificado' }} &nbsp;&nbsp; &nbsp;&nbsp;
                 <strong>CBU:</strong> {{ $numero_cbu }}
             </p>
+            {{-- Muestra titular y CUIT del edificio cuando el método de pago es depósito --}}
+            @if(strtoupper($primerItem->metodo_pago ?? '') === 'DEPOSITO')
+            <p>
+                <strong>Titular:</strong> {{ $primerItem->edificio_titular ?: 'No informado' }} &nbsp;&nbsp; &nbsp;&nbsp;
+                <strong>CUIT:</strong> {{ $primerItem->edificio_cuit ?: 'No informado' }}
+            </p>
+            @endif
             @endif
 
             <p>
@@ -164,6 +171,13 @@
             <p>
                 <strong>Método Pago:</strong> {{ $itemEdif->metodo_pago ?? 'No especificado' }} &nbsp;&nbsp; &nbsp;&nbsp;
                 <strong>CBU:</strong> {{ $itemEdif->numero_cbu ?? 'No asignado' }}
+            </p>
+            @endif
+            {{-- Muestra titular y CUIT del edificio cuando el método de pago es depósito --}}
+            @if(strtoupper($itemEdif->metodo_pago ?? '') === 'DEPOSITO')
+            <p>
+                <strong>Titular:</strong> {{ $itemEdif->edificio_titular ?: 'No informado' }} &nbsp;&nbsp; &nbsp;&nbsp;
+                <strong>CUIT:</strong> {{ $itemEdif->edificio_cuit ?: 'No informado' }}
             </p>
             @endif
                 <table class="table table-striped table-hover">
