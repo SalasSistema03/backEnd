@@ -76,6 +76,12 @@
             background-color: rgba(95, 95, 95, 0.3);
             font-size: 12px;
         }
+
+        .total-destacado {
+            font-size: 18px;
+            font-weight: bold;
+            color: #000;
+        }
     </style>
 </head>
 
@@ -133,8 +139,8 @@
                 @endif
             </p>
             <p>
-                <strong>Período:</strong> {{ $mes }} / {{ $anio }} &nbsp;&nbsp;
-                <strong>Total:</strong> ${{ number_format($totalAdmin, 2, ',', '.') }}
+                <strong>Vencimiento:</strong> {{ $fecha->format('d/m/Y') }} &nbsp;&nbsp;
+                <strong>Total:</strong> <span class="total-destacado">${{ number_format($totalAdmin, 2, ',', '.') }}</span>
             </p>
 
             <hr>
@@ -169,6 +175,7 @@
                             <th>Período</th>
                             <th>Ordinaria</th>
                             <th>Extraordinaria</th>
+                            <th>Redondeo</th>
                             <th>Importe</th>
                             <th>Vencimiento</th>
                            {{--  <th>Observaciones</th> --}}
@@ -183,6 +190,7 @@
                                 <td style="font-size: 15px;">{{ $item->periodo }}/{{ $item->anio }}</td>
                                 <td style="font-size: 15px;">$ {{ number_format($item->ordinaria, 2, ',', '.') }}</td>
                                 <td style="font-size: 15px;">$ {{ number_format($item->extraordinaria, 2, ',', '.') }}</td>
+                                <td style="font-size: 15px;">$ {{ number_format($item->redondeo ?? 0, 2, ',', '.') }}</td>
                                 <td style="font-size: 15px;">$ {{ number_format($item->total, 2, ',', '.') }}</td>
                                 <td style="font-size: 15px;">
                                     {{ \Carbon\Carbon::parse($item->vencimiento)->format('d/m/Y') }}</td>
@@ -192,8 +200,8 @@
 
                         {{-- Fila de total del edificio --}}
                         <tr class="total-row">
-                            <td colspan="6" style="text-align: right;">TOTAL {{ $nombreAdmin }}</td>
-                            <td>${{ number_format($itemsEdificio->sum('total'), 2, ',', '.') }}</td>
+                            <td colspan="7" style="text-align: right; font-weight: bold;">TOTAL {{ $nombreAdmin }}</td>
+                            <td class="total-destacado">${{ number_format($itemsEdificio->sum('total'), 2, ',', '.') }}</td>
                             <td></td>
                         </tr>
                     </tbody>
