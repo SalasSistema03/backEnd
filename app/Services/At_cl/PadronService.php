@@ -48,14 +48,14 @@ class PadronService
         $padronCreado = Padron::create([
             'nombre' => strtoupper($padron->nombre),
             'apellido' => strtoupper($padron->apellido),
-            'documento' => $padron->dni,
+            'documento' => $padron->documento ?? $padron->dni,
             'fecha_nacimiento' => $padron->fecha_nacimiento,
             'calle' => strtoupper($padron->calle),
             'numero_calle' => $padron->numero_calle,
             'piso_departamento' => $padron->piso,
             'ciudad' => strtoupper($padron->ciudad),
             'provincia' => strtoupper($padron->ciudad),
-            'notes' => strtoupper($padron->comentarios),
+            'notes' => $this->normalizarComentarios($padron),
             'last_modified_by' => $padron->usuario_id,
 
         ]);
@@ -82,14 +82,14 @@ class PadronService
             $padronExistente->update([
                 'nombre' => strtoupper($padron->nombre),
                 'apellido' => strtoupper($padron->apellido),
-                'documento' => $padron->dni,
+                'documento' => $padron->documento ?? $padron->dni,
                 'fecha_nacimiento' => $padron->fecha_nacimiento,
                 'calle' => strtoupper($padron->calle),
                 'numero_calle' => $padron->numero_calle,
                 'piso_departamento' => $padron->piso,
                 'ciudad' => strtoupper($padron->ciudad),
                 'provincia' => strtoupper($padron->provincia), // Corregido: usar provincia en lugar de ciudad
-                'notes' => strtoupper($padron->comentarios),
+                'notes' => $this->normalizarComentarios($padron),
                 'last_modified_by' => $padron->usuario_id,
             ]);
 
@@ -116,6 +116,23 @@ class PadronService
                 'message' => 'Error al actualizar el padrón'
             ], 500);
         }
+    }
+
+    /**
+     * Obtener el comentario del padrón enviado por el frontend.
+     *
+     * El frontend envía el campo `notes` (nombre real de la columna), mientras que
+     * otros consumidores históricos envían `comentarios`. Se respeta el valor tal
+     * cual llega cuando es una cadena vacía, para permitir borrar el comentario.
+     *
+     * @param \Illuminate\Http\Request $padron  Datos recibidos en la petición.
+     * @return string|null Comentario en mayúsculas, cadena vacía o null si no se envió.
+     */
+    private function normalizarComentarios($padron)
+    {
+        $comentario = $padron->notes ?? $padron->comentarios;
+
+        return $comentario !== null ? strtoupper($comentario) : null;
     }
 
     public function padronActivoAlquiler(){
