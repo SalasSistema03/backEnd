@@ -5,6 +5,12 @@ namespace App\Models\impuesto;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
+/**
+ * Edificio o consorcio administrado dentro del módulo de expensas.
+ *
+ * Persiste los datos de facturación del consorcio. Cuando el método de pago
+ * es DEPOSITO se utilizan además el titular y el CUIT de la cuenta bancaria.
+ */
 class Exp_edificio extends Model
 {
     use HasFactory;
@@ -24,9 +30,13 @@ class Exp_edificio extends Model
         'altura',
         'nombre_consorcio',
         'id_administrador_consorcio',
+        // Datos de la cuenta bancaria asociada al consorcio.
         'metodo_pago',
         'id_cbu',
-        'numero_cbu'
+        'numero_cbu',
+        // Datos del titular utilizados cuando el método de pago es DEPOSITO.
+        'titular',
+        'cuit'
     ];
 
     // Si la tabla no tiene created_at / updated_at

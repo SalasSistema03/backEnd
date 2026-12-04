@@ -45,6 +45,10 @@ class ExpEdificiosService
 
     /**
      * Crea un nuevo edificio con validación de duplicados y campos bancarios.
+     *
+     * @param array $data Datos del consorcio, incluidos los campos bancarios y del titular.
+     * @return Exp_edificio Edificio creado.
+     * @throws \Exception Cuando ya existe un edificio con los mismos datos principales.
      */
     public function crearEdificio(array $data): Exp_edificio
     {
@@ -85,11 +89,18 @@ class ExpEdificiosService
             'metodo_pago'                => $data['metodo_pago'] ?? null,
             'id_cbu'                     => $data['id_banco'] ?? $data['id_cbu'] ?? null,
             'numero_cbu'                 => $data['numero_cbu'] ?? null,
+            // Titular y CUIT se completan cuando el frontend informa un pago por DEPOSITO.
+            'titular'                    => $data['titular'] ?? null,
+            'cuit'                       => $data['cuit'] ?? null,
         ]);
     }
 
     /**
      * Actualiza un edificio existente.
+     *
+     * @param int $id Identificador del edificio.
+     * @param array $data Datos a actualizar.
+     * @return void
      */
     public function actualizarEdificio(int $id, array $data): void
     {
@@ -102,6 +113,9 @@ class ExpEdificiosService
             'metodo_pago'      => $data['metodo_pago'] ?? $edificio->metodo_pago,
             'numero_cbu'       => $data['numero_cbu'] ?? $edificio->numero_cbu,
             'id_cbu'           => $data['id_banco'] ?? $data['id_cbu'] ?? $edificio->id_cbu,
+            // Si no se envían, se conservan los datos del titular ya registrados.
+            'titular'          => $data['titular'] ?? $edificio->titular,
+            'cuit'             => $data['cuit'] ?? $edificio->cuit,
         ];
 
         // Si viene la calle, actualiza dirección
