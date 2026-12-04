@@ -27,6 +27,7 @@ class Exp_broche extends Model
         'vencimiento',
         'extraordinaria',
         'ordinaria',
+        'redondeo',
         'total',
         'periodo',
         'anio',

@@ -198,23 +198,49 @@ class ExpensasService
 
     public function buscarUnidadesParaBroche(array $filtros)
     {
+        $mes = $filtros['mes'] ?? null;
+        $anio = $filtros['anio'] ?? null;
+
         $query = Exp_unidades_sys::join('exp_unidades', 'exp_unidades_sys.casa', '=', 'exp_unidades.id_casa')
             ->join('exp_edificios', 'exp_unidades.id_edificio', '=', 'exp_edificios.id')
-            ->join('exp_administrador_consorcio', 'exp_edificios.id_administrador_consorcio', '=', 'exp_administrador_consorcio.id')
-            ->select(
-                'exp_unidades_sys.id as id_unidades_sys',
-                'exp_unidades_sys.folio',
-                'exp_unidades.id as id_unidad',
-                'exp_unidades.unidad',
-                'exp_unidades.piso',
-                'exp_unidades.depto',
-                'exp_edificios.id as id_edificio',
-                'exp_edificios.direccion as direccion_edificio',
-                'exp_edificios.altura as altura_edificio',
-                'exp_edificios.nombre_consorcio',
-                'exp_administrador_consorcio.id as id_administrador',
-                'exp_administrador_consorcio.nombre'
-            );
+            ->join('exp_administrador_consorcio', 'exp_edificios.id_administrador_consorcio', '=', 'exp_administrador_consorcio.id');
+
+        $columnas = [
+            'exp_unidades_sys.id as id_unidades_sys',
+            'exp_unidades_sys.folio',
+            'exp_unidades.id as id_unidad',
+            'exp_unidades.unidad',
+            'exp_unidades.piso',
+            'exp_unidades.depto',
+            'exp_edificios.id as id_edificio',
+            'exp_edificios.direccion as direccion_edificio',
+            'exp_edificios.altura as altura_edificio',
+            'exp_edificios.nombre_consorcio',
+            'exp_administrador_consorcio.id as id_administrador',
+            'exp_administrador_consorcio.nombre',
+        ];
+
+            // Si llega mes y año, traemos el broche ya cargado para ese período (si existe).
+            if ($mes && $anio) {
+                $query->leftJoin('exp_broche', function ($join) use ($mes, $anio) {
+                    $join->on('exp_broche.unidad', '=', 'exp_unidades.id')
+                        ->whereMonth('exp_broche.vencimiento', $mes)
+                        ->whereYear('exp_broche.vencimiento', $anio);
+                });
+
+                $columnas = array_merge($columnas, [
+                    'exp_broche.id as broche_id',
+                    'exp_broche.vencimiento as broche_vencimiento',
+                    'exp_broche.periodo as broche_periodo',
+                    'exp_broche.anio as broche_anio',
+                    'exp_broche.extraordinaria as broche_extraordinaria',
+                    'exp_broche.ordinaria as broche_ordinaria',
+                    'exp_broche.redondeo as broche_redondeo',
+                    'exp_broche.total as broche_total',
+                ]);
+            }
+
+        $query->select($columnas);
 
         $query->when($filtros['empresa'] ?? null, function ($q, $empresa) {
             $q->where('exp_unidades_sys.id_empresa', $empresa);
@@ -259,6 +285,7 @@ class ExpensasService
             'vencimiento'    => $data['vencimiento'],
             'extraordinaria' => $data['importe_extraordinaria'],
             'ordinaria'      => $data['importe_ordinaria'],
+            'redondeo'       => $data['importe_redondeo'] ?? 0,
             'total'          => $data['total'],
             'periodo'        => $data['periodo'],
             'anio'           => $data['anio'],
@@ -290,7 +317,16 @@ class ExpensasService
 
 
 
-    public function obtenerDatosBrochePdf($mes, $anio, $administrador = null)
+    /**
+     * Obtiene los datos de broches de expensas para generar el PDF, filtrando por período y opcionalmente por administrador o consorcio.
+     *
+     * @param  int|string       $mes            Mes de vencimiento a consultar.
+     * @param  int|string       $anio           Año de vencimiento a consultar.
+     * @param  int|string|null  $administrador  ID del administrador de consorcio (opcional).
+     * @param  int|string|null  $consorcio      ID del edificio/consorcio (opcional).
+     * @return \Illuminate\Support\Collection
+     */
+    public function obtenerDatosBrochePdf($mes, $anio, $administrador = null, $consorcio = null)
     {
         return DB::connection('mysql9')->table('exp_broche')
             ->leftJoin('exp_unidades', 'exp_broche.unidad', '=', 'exp_unidades.id')
@@ -316,6 +352,10 @@ class ExpensasService
             // Agrega el filtro del administrador solo cuando se recibe un valor.
             ->when($administrador, function ($query) use ($administrador) {
                 return $query->where('exp_administrador_consorcio.id', $administrador);
+            })
+            // Agrega el filtro del consorcio (edificio) solo cuando se recibe un valor.
+            ->when($consorcio, function ($query) use ($consorcio) {
+                return $query->where('exp_edificios.id', $consorcio);
             })
             ->orderBy('exp_administrador_consorcio.id')
             ->orderBy('exp_edificios.id')
@@ -343,6 +383,7 @@ class ExpensasService
                 'anio'        => $datos['anio'],
                 'extraordinaria' => $datos['importe_extraordinaria'],
                 'ordinaria'      => $datos['importe_ordinaria'],
+                'redondeo'       => $datos['importe_redondeo'] ?? $broche->redondeo,
                 'total'          => $datos['total']
             ]);
 

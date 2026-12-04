@@ -416,14 +416,21 @@ class ExpensasController extends Controller
         }
     } */
 
+    /**
+     * Genera y descarga el PDF de broches de expensas filtrado por mes, año y opcionalmente administrador o consorcio.
+     *
+     * @param  Request  $request  Debe incluir 'mes' y 'anio'; opcionalmente 'administrador' y 'consorcio'.
+     * @return \Symfony\Component\HttpFoundation\StreamedResponse|\Illuminate\Http\JsonResponse
+     */
     public function descargarBrocheExpensas(Request $request)
     {
         try {
             $mes = $request->input('mes');
             $anio = $request->input('anio');
             $administrador = $request->input('administrador');
+            $consorcio = $request->input('consorcio');
 
-            $resultado = $this->ExpensasService->obtenerDatosBrochePdf($mes, $anio, $administrador);
+            $resultado = $this->ExpensasService->obtenerDatosBrochePdf($mes, $anio, $administrador, $consorcio);
             //Log::info($resultado);
             //si todos los resultados tienen el mismo id_cbu y numero_cbu, guardar en  el numero_cbu y unicocbu = true
 

@@ -19,6 +19,13 @@ it('devuelve el contrato estable de broche-buscar y reenvía todos los filtros',
         'nombre_consorcio' => 'Consorcio de prueba',
         'id_administrador' => 44,
         'nombre' => 'Administración de prueba',
+        'broche_vencimiento' => '2026-07-15',
+        'broche_periodo' => '07',
+        'broche_anio' => '2026',
+        'broche_extraordinaria' => 1000,
+        'broche_ordinaria' => 2000,
+        'broche_redondeo' => -50,
+        'broche_total' => 2950,
     ];
 
     $filtros = [
@@ -63,6 +70,13 @@ it('devuelve el contrato estable de broche-buscar y reenvía todos los filtros',
         'nombre_consorcio',
         'id_administrador',
         'nombre',
+        'broche_vencimiento',
+        'broche_periodo',
+        'broche_anio',
+        'broche_extraordinaria',
+        'broche_ordinaria',
+        'broche_redondeo',
+        'broche_total',
     ])
         ->and($fila['id_edificio'])->toBe(71)
         ->and($fila['id_administrador'])->toBe(44);
@@ -73,6 +87,9 @@ it('mantiene una proyección explícita para la búsqueda de broches', function 
 
     expect($fuente)->toContain("'exp_unidades_sys.id as id_unidades_sys'")
         ->and($fuente)->toContain("'exp_administrador_consorcio.id as id_administrador'")
+        ->and($fuente)->toContain("leftJoin('exp_broche'")
+        ->and($fuente)->toContain("'exp_broche.redondeo as broche_redondeo'")
+        ->and($fuente)->toContain("'exp_broche.total as broche_total'")
         ->and($fuente)->not->toContain("select('*')")
         ->and($fuente)->not->toContain("select(\"*\")");
 });
