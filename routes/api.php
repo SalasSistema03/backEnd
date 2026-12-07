@@ -184,6 +184,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/asesoresAlq', [AsesoresController::class, 'AsesoresAlq']);
         Route::put('/clientes/modificar-criterio', [AsesoresController::class, 'modificarCriterio']);
         Route::put('/clientes/modificar-datos-personales', [AsesoresController::class, 'modificarDatosPersonales']);
+        // Finaliza todos los clientes de alquiler del asesor autenticado, sin filtrar por el buscador
+        Route::put('/clientes/finalizar-asignados', [AsesoresController::class, 'finalizarClientesAsignados']);
         Route::post('/historialCodOfrecimiento', [AsesoresController::class, 'guardarHistorialCodOfrecimiento']);
         Route::post('/asesores/enviar-mensaje', [AsesoresController::class, 'enviarMensaje']);
         Route::put('/clientes/devolver-mensaje', [AsesoresController::class, 'devolverMensaje']);

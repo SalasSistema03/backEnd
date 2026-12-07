@@ -389,6 +389,44 @@ class AsesoresController
     }
 
 
+    /**
+     * Marca como "Finalizado" todos los clientes de alquiler asignados al asesor autenticado.
+     *
+     * La actualización alcanza a la totalidad de sus clientes e ignora el filtro del buscador de
+     * la vista, por eso no recibe parámetros. Se guarda también el usuario que hizo el cambio en
+     * usuario_id, igual que en modificarDatosPersonales.
+     *
+     * @return \Illuminate\Http\JsonResponse Respuesta con success, la cantidad de filas actualizadas y un mensaje.
+     */
+    public function finalizarClientesAsignados()
+    {
+        $id_usuario = auth('api')->id();
+
+        try {
+            // update() devuelve la cantidad de filas afectadas, que es la que se informa al frontend.
+            $actualizados = Clientes::where('id_asesor_alquiler', $id_usuario)->update([
+                'estado_alq' => 'Finalizado',
+                'usuario_id' => $id_usuario,
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'actualizados' => $actualizados,
+                'message' => 'Clientes finalizados correctamente',
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error al finalizar los clientes del asesor', [
+                'id_usuario' => $id_usuario,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al finalizar los clientes.',
+            ], 500);
+        }
+    }
+
     public function modificarCriterio(Request $request)
     {
 
