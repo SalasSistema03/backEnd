@@ -87,22 +87,39 @@
 
 <body>
     @php
-        // Agrupar resultados por administrador (nombre)
+        // Primer nivel: administrador (nombre), igual que el listado original.
         $agrupadoPorAdmin = collect($resultado)->groupBy('nombre');
-        $numero_cbu;
-        $unicocbu;
+
+        /*
+         * Segundo nivel: fecha de vencimiento.
+         * Cada combinación administrador + fecha se imprime en su propia hoja, porque las
+         * unidades con distinto vencimiento no pertenecen al mismo aviso de pago.
+         * La clave con formato Y-m-d ordena las fechas cronológicamente sin comparar objetos Carbon.
+         */
+        $secciones = collect();
+
+        foreach ($agrupadoPorAdmin as $nombreAdmin => $items) {
+            $itemsPorFecha = $items
+                ->groupBy(fn ($item) => \Carbon\Carbon::parse($item->vencimiento)->format('Y-m-d'))
+                ->sortKeys();
+
+            foreach ($itemsPorFecha as $fechaVencimiento => $itemsFecha) {
+                $secciones->push([
+                    'nombre'      => $nombreAdmin,
+                    'fecha'       => $fechaVencimiento,
+                    'items'       => $itemsFecha,
+                    // Total del administrador sobre todas sus fechas; se repite en cada hoja.
+                    'total_admin' => $items->sum('total'),
+                ]);
+            }
+        }
     @endphp
 
-    @foreach ($agrupadoPorAdmin as $nombreAdmin => $items)
+    @foreach ($secciones as $seccion)
         @php
-            // Obtener información del primer item para datos del administrador
-            $primerItem = $items->first();
-            $fecha = \Carbon\Carbon::parse($primerItem->vencimiento);
-            $anio = $fecha->format('Y');
-            $mes = $fecha->format('m');
-
-            // Calcular total del administrador
-            $totalAdmin = $items->sum('total');
+            // El primer item de la sección aporta los datos del administrador y del edificio.
+            $primerItem = $seccion['items']->first();
+            $fecha = \Carbon\Carbon::parse($seccion['fecha']);
         @endphp
 
         <div class="admin-section">
@@ -118,8 +135,8 @@
                 </table>
             @endif
 
-            {{-- Información del Administrador --}}
-            <h2>{{ $nombreAdmin }}</h2>
+            {{-- Información del Administrador, repetida en cada fecha --}}
+            <h2>{{ $seccion['nombre'] }}</h2>
             <p>
                 <strong>CUIT:</strong> {{ $primerItem->administrador_cuit }} &nbsp;&nbsp; &nbsp;&nbsp;
                 <strong>Dirección:</strong> {{ $primerItem->direccion_administra }} {{ $primerItem->altura_administra }}
@@ -147,14 +164,14 @@
             </p>
             <p>
                 <strong>Vencimiento:</strong> {{ $fecha->format('d/m/Y') }} &nbsp;&nbsp;
-                <strong>Total:</strong> <span class="total-destacado">${{ number_format($totalAdmin, 2, ',', '.') }}</span>
+                <strong>Total administrador (todas las fechas):</strong>
+                <span class="total-destacado">${{ number_format($seccion['total_admin'], 2, ',', '.') }}</span>
             </p>
 
             <hr>
 
             @php
-                $id_edificio = null;
-                $itemsAgrupados = $items->groupBy('id_edificio');
+                $itemsAgrupados = $seccion['items']->groupBy('id_edificio');
             @endphp
 
             @foreach ($itemsAgrupados as $edificioId => $itemsEdificio)
@@ -214,7 +231,7 @@
 
                         {{-- Fila de total del edificio --}}
                         <tr class="total-row">
-                            <td colspan="7" style="text-align: right; font-weight: bold;">TOTAL {{ $nombreAdmin }}</td>
+                            <td colspan="7" style="text-align: right; font-weight: bold;">TOTAL {{ $seccion['nombre'] }}</td>
                             <td class="total-destacado">${{ number_format($itemsEdificio->sum('total'), 2, ',', '.') }}</td>
                             <td></td>
                         </tr>
@@ -223,7 +240,7 @@
             @endforeach
         </div>
 
-        {{-- Salto de página entre administradores (excepto en el último) --}}
+        {{-- Salto de página entre secciones (administrador + fecha), excepto en la última --}}
         @if (!$loop->last)
             <div style="page-break-after: always;"></div>
         @endif
