@@ -287,6 +287,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/expensas/unidades', [ExpensasController::class, 'getPadronUnidadesController']);
         Route::get('/expensas/filtro-unidades-completo', [ExpensasController::class, 'filtroUnidadesCompleto']);
         Route::post('/expensas/completar-carga', [ExpensasController::class, 'completarCargaUnidadesController']);
+        Route::get('/expensas/buscar-folio/{folio}', [ExpensasController::class, 'buscarFolioUnidadController']);
         Route::post('/expensas/actualizar-padron', [ExpensasController::class, 'actualizarPadronUnidadesController']);
         Route::delete('/expensas/eliminar-unidad/{id}', [ExpensasController::class, 'eliminarUnidadController']);
         Route::get('/expensas/bancos', [ExpensasController::class, 'getBancosController']);

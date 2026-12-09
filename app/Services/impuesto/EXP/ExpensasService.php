@@ -6,6 +6,7 @@ use App\Models\impuesto\Bancos;
 use App\Models\impuesto\Exp_edificio;
 use App\Models\impuesto\Exp_Unidades;
 use App\Models\impuesto\Exp_unidades_sys;
+use App\Models\impuesto\Exp_unidades_seguir_pagando;
 use App\Models\impuesto\Exp_administrador_consorcio;
 use App\Models\impuesto\Exp_broche;
 use Illuminate\Support\Carbon;
@@ -18,6 +19,7 @@ class ExpensasService
     public function getPadronUnidadesService(): array
     {
         $unidades = Exp_unidades_sys::all();
+        $this->adjuntarSeguirPagando($unidades);
 
         // Normaliza los índices después del ordenamiento para serializar la colección como un arreglo JSON.
         $edificios = Exp_edificio::all()->sortBy('nombre_consorcio')->values();
@@ -72,6 +74,7 @@ class ExpensasService
 
         // Ejecuta la consulta después de aplicar los filtros y ordena por folio.
         $unidades = $query->orderBy('folio')->get();
+        $this->adjuntarSeguirPagando($unidades);
 
         // Carga los catálogos que el frontend necesita para mostrar filtros y relaciones.
         $edificios = Exp_edificio::orderBy('nombre_consorcio', 'ASC')->get();
@@ -119,7 +122,7 @@ class ExpensasService
                     'unidad'        => $rep['unidad'] ?? null,
                     'tipo'          => $rep['tipo'] ?? null,
                     'observaciones' => $rep['comentario'] ?? null,
-                    'estado'        => $rep['estado'] ?? null
+                    'estado'        => $rep['estado'] ?? null,
                 ];
 
                 // Reutiliza el registro existente cuando llega su ID; si no, crea una nueva unidad.
@@ -129,10 +132,20 @@ class ExpensasService
                     Exp_unidades::create($payload);
                 }
             }
-            // Sincroniza el estado de las unidades del sistema principal para la misma casa.
+            // Sincroniza el estado en exp_unidades_sys para la misma casa.
             Exp_unidades_sys::where('casa', $idCasa)->update([
-                'estado' => $estadoSys
+                'estado' => $estadoSys,
             ]);
+
+            $seguirPagando = $estadoSys === 'Inactivo' && !empty($data['seguir_pagando']);
+            // Persiste la continuidad de pago en tabla dedicada para que no se pierda al actualizar el padrón.
+            Exp_unidades_seguir_pagando::updateOrCreate(
+                ['id_casa' => $idCasa],
+                [
+                    'seguir_pagando'      => $seguirPagando,
+                    'folio_seguir_pagando' => $seguirPagando ? ($data['folio_seguir_pagando'] ?? null) : null,
+                ]
+            );
 
             DB::commit();
         } catch (\Exception $e) {
@@ -142,9 +155,43 @@ class ExpensasService
         }
     }
 
+    /**
+     * Adjunta seguir_pagando y folio_seguir_pagando desde exp_unidades_seguir_pagando a cada unidad.
+     *
+     * @param \Illuminate\Support\Collection $unidades Colección de unidades de exp_unidades_sys.
+     * @return void
+     */
+    private function adjuntarSeguirPagando($unidades): void
+    {
+        $seguirPagandoPorCasa = Exp_unidades_seguir_pagando::all()->keyBy('id_casa');
+        $unidades->transform(function ($u) use ($seguirPagandoPorCasa) {
+            $reg = $seguirPagandoPorCasa->get($u->casa);
+            $u->seguir_pagando = $reg ? (bool) $reg->seguir_pagando : false;
+            $u->folio_seguir_pagando = $reg ? $reg->folio_seguir_pagando : null;
+            return $u;
+        });
+    }
+
     public function eliminarUnidadService(int $id)
     {
         Exp_unidades::where('id', $id)->delete();
+    }
+
+    /**
+     * Busca un folio en exp_unidades_sys y devuelve sus coincidencias (casa, vencimiento y estado).
+     *
+     * @param string $folio Número de folio a consultar.
+     * @return array{exists: bool, registros: \Illuminate\Support\Collection}
+     */
+    public function buscarFolioUnidadService(string $folio): array
+    {
+        $registros = Exp_unidades_sys::where('folio', trim($folio))
+            ->get(['casa', 'vencimiento', 'estado']);
+
+        return [
+            'exists'    => $registros->isNotEmpty(),
+            'registros' => $registros,
+        ];
     }
 
 
@@ -356,8 +403,13 @@ class ExpensasService
             // El administrador se toma del edificio para reflejar el actual y no el guardado en el broche.
             ->leftJoin('exp_administrador_consorcio', 'exp_edificios.id_administrador_consorcio', '=', 'exp_administrador_consorcio.id')
             ->leftJoin('exp_unidades_sys', 'exp_unidades.id_casa', '=', 'exp_unidades_sys.casa')
+            ->leftJoin('exp_unidades_seguir_pagando', 'exp_unidades.id_casa', '=', 'exp_unidades_seguir_pagando.id_casa')
             ->select(
                 'exp_unidades_sys.folio',
+                'exp_unidades_sys.comision',
+                'exp_unidades_sys.estado as estado_unidad',
+                'exp_unidades_seguir_pagando.seguir_pagando',
+                'exp_unidades_seguir_pagando.folio_seguir_pagando',
                 'exp_broche.*',
                 'exp_administrador_consorcio.*',
                 'exp_edificios.*',

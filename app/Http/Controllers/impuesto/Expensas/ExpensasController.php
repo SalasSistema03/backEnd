@@ -75,6 +75,24 @@ class ExpensasController extends Controller
             ], 422);
         }
 
+        // Si el estado general es Inactivo y se selecciona seguir pagando, el folio debe existir en exp_unidades_sys.
+        if ($request->input('estado') === 'Inactivo' && $request->boolean('seguir_pagando')) {
+            $folio = trim((string) $request->input('folio_seguir_pagando', ''));
+            if ($folio === '') {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Debe ingresar un folio cuando selecciona "Seguir pagando".'
+                ], 422);
+            }
+            $resultadoFolio = $this->ExpensasService->buscarFolioUnidadService($folio);
+            if (!$resultadoFolio['exists']) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => "El folio {$folio} no existe en el padrón de unidades."
+                ], 422);
+            }
+        }
+
         try {
             $this->ExpensasService->completarCargaUnidadesService($request->all());
 
@@ -91,6 +109,30 @@ class ExpensasController extends Controller
     }
 
 
+
+    /**
+     * Consulta un folio en exp_unidades_sys para obtener su vencimiento y estado.
+     *
+     * @param string $folio Número de folio a buscar.
+     * @return \Illuminate\Http\JsonResponse
+     */
+    public function buscarFolioUnidadController(string $folio)
+    {
+        try {
+            $resultado = $this->ExpensasService->buscarFolioUnidadService($folio);
+
+            return response()->json([
+                'status'    => 'success',
+                'exists'    => $resultado['exists'],
+                'registros' => $resultado['registros'],
+            ], 200);
+        } catch (\Exception $e) {
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'Ocurrió un problema al consultar el folio en el servidor.'
+            ], 500);
+        }
+    }
 
     /**
      * Endpoint de acción para sincronizar/actualizar el padrón desde mysql2 a mysql9.
@@ -462,11 +504,11 @@ class ExpensasController extends Controller
             return response()->streamDownload(function () use ($html, $username) {
                 echo \Spatie\Browsershot\Browsershot::html($html)
                     ->format('Legal')
-                    ->margins(20, 15, 15, 15)
+                    ->margins(20, 5, 15, 5)
                     ->emulateMedia('screen')
                     ->showBackground()
                     ->setOption('displayHeaderFooter', true)
-                    ->setOption('footerTemplate', '<div style="font-size:8px; width:100%; display:flex; justify-content:space-between; padding:0 15px;"><span>Salas Inmobiliaria</span><span></span><span>' . $username . '</span></div>')
+                    ->setOption('footerTemplate', '<div style="font-size:8px; width:100%; display:flex; justify-content:space-between; padding:0 5px;"><span>Salas Inmobiliaria</span><span></span><span>' . $username . '</span></div>')
                     ->pdf();
             }, "broches_expensas_{$anio}_{$mes}.pdf");
         } catch (\Exception $e) {

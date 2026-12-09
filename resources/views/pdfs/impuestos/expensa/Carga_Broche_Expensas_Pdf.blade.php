@@ -8,6 +8,7 @@
     <style>
         body {
             font-family: Arial, sans-serif;
+            margin: 0;
         }
 
         thead th {
@@ -210,13 +211,19 @@
                             <th>Redondeo</th>
                             <th>Importe</th>
                             <th>Vencimiento</th>
+                            <th>Comisión</th>
                            {{--  <th>Observaciones</th> --}}
                         </tr>
                     </thead>
                     <tbody>
                         @foreach ($itemsEdificio as $item)
+                            @php
+                                $folioMostrado = ($item->estado_unidad === 'Inactivo' && !empty($item->seguir_pagando) && !empty($item->folio_seguir_pagando))
+                                    ? $item->folio . '->' . $item->folio_seguir_pagando
+                                    : $item->folio;
+                            @endphp
                             <tr>
-                                <td style="font-size: 15px;">{{ $item->folio }}</td>
+                                <td style="font-size: 15px; white-space: nowrap;">{{ $folioMostrado }}</td>
                                 <td style="font-size: 15px;">{{ $item->id_casa ?? '-' }}</td>
                                 <td style="font-size: 15px;">{{ $item->piso }}</td>
                                 <td style="font-size: 15px;">{{ $item->depto }}</td>
@@ -227,6 +234,7 @@
                                 <td style="font-size: 15px;">$ {{ number_format($item->total, 2, ',', '.') }}</td>
                                 <td style="font-size: 15px;">
                                     {{ \Carbon\Carbon::parse($item->vencimiento)->format('d/m/Y') }}</td>
+                                <td style="font-size: 15px;">{{ $item->comision ?? '-' }}</td>
                                {{--  <td style="font-size: 15px;">{{ $item->observaciones }}</td> --}}
                             </tr>
                         @endforeach
@@ -235,6 +243,7 @@
                         <tr class="total-row">
                             <td colspan="8" style="text-align: right; font-weight: bold;">TOTAL {{ $seccion['nombre'] }}</td>
                             <td class="total-destacado">${{ number_format($itemsEdificio->sum('total'), 2, ',', '.') }}</td>
+                            <td></td>
                             <td></td>
                         </tr>
                     </tbody>
