@@ -164,7 +164,7 @@
             </p>
             <p>
                 <strong>Vencimiento:</strong> {{ $fecha->format('d/m/Y') }} &nbsp;&nbsp;
-                <strong>Total administrador (todas las fechas):</strong>
+                <strong>Total administrador:</strong>
                 <span class="total-destacado">${{ number_format($seccion['total_admin'], 2, ',', '.') }}</span>
             </p>
 
@@ -201,6 +201,7 @@
                     <thead class="table-light">
                         <tr>
                             <th>Folio</th>
+                            <th>Id_casa</th>
                             <th>Piso</th>
                             <th>Departamento</th>
                             <th>Período</th>
@@ -216,6 +217,7 @@
                         @foreach ($itemsEdificio as $item)
                             <tr>
                                 <td style="font-size: 15px;">{{ $item->folio }}</td>
+                                <td style="font-size: 15px;">{{ $item->id_casa ?? '-' }}</td>
                                 <td style="font-size: 15px;">{{ $item->piso }}</td>
                                 <td style="font-size: 15px;">{{ $item->depto }}</td>
                                 <td style="font-size: 15px;">{{ $item->periodo }}/{{ $item->anio }}</td>
@@ -231,7 +233,7 @@
 
                         {{-- Fila de total del edificio --}}
                         <tr class="total-row">
-                            <td colspan="7" style="text-align: right; font-weight: bold;">TOTAL {{ $seccion['nombre'] }}</td>
+                            <td colspan="8" style="text-align: right; font-weight: bold;">TOTAL {{ $seccion['nombre'] }}</td>
                             <td class="total-destacado">${{ number_format($itemsEdificio->sum('total'), 2, ',', '.') }}</td>
                             <td></td>
                         </tr>

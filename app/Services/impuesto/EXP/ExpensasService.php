@@ -228,6 +228,8 @@ class ExpensasService
         $columnas = [
             'exp_unidades_sys.id as id_unidades_sys',
             'exp_unidades_sys.folio',
+            // Se expone el estado para resaltar visualmente las unidades inactivas en la carga de broches.
+            'exp_unidades_sys.estado as estado',
             'exp_unidades.id as id_unidad',
             'exp_unidades.unidad',
             'exp_unidades.piso',
@@ -370,7 +372,9 @@ class ExpensasService
                 'exp_edificios.titular as edificio_titular',
                 'exp_unidades.piso',
                 'exp_unidades.depto',
-                'exp_unidades.observaciones'
+                'exp_unidades.observaciones',
+                // Se selecciona al final para que este alias prevalezca ante cualquier columna homónima de los wildcards anteriores.
+                'exp_unidades.id_casa'
             )
             ->whereMonth('exp_broche.vencimiento', $mes)
             ->whereYear('exp_broche.vencimiento', $anio)
