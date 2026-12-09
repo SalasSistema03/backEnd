@@ -203,6 +203,7 @@
                         <tr>
                             <th>Folio</th>
                             <th>Id_casa</th>
+                            <th>Comisión</th>
                             <th>Piso</th>
                             <th>Departamento</th>
                             <th>Período</th>
@@ -211,7 +212,6 @@
                             <th>Redondeo</th>
                             <th>Importe</th>
                             <th>Vencimiento</th>
-                            <th>Comisión</th>
                            {{--  <th>Observaciones</th> --}}
                         </tr>
                     </thead>
@@ -225,16 +225,16 @@
                             <tr>
                                 <td style="font-size: 15px; white-space: nowrap;">{{ $folioMostrado }}</td>
                                 <td style="font-size: 15px;">{{ $item->id_casa ?? '-' }}</td>
+                                <td style="font-size: 15px;">{{ $item->comision ?? '-' }}</td>
                                 <td style="font-size: 15px;">{{ $item->piso }}</td>
                                 <td style="font-size: 15px;">{{ $item->depto }}</td>
                                 <td style="font-size: 15px;">{{ $item->periodo }}/{{ $item->anio }}</td>
-                                <td style="font-size: 15px;">$ {{ number_format($item->ordinaria, 2, ',', '.') }}</td>
-                                <td style="font-size: 15px;">$ {{ number_format($item->extraordinaria, 2, ',', '.') }}</td>
-                                <td style="font-size: 15px;">$ {{ number_format($item->redondeo ?? 0, 2, ',', '.') }}</td>
-                                <td style="font-size: 15px;">$ {{ number_format($item->total, 2, ',', '.') }}</td>
+                                <td style="font-size: 15px;">{{ number_format($item->ordinaria, 2, ',', '.') }}</td>
+                                <td style="font-size: 15px;">{{ number_format($item->extraordinaria, 2, ',', '.') }}</td>
+                                <td style="font-size: 15px;">{{ number_format($item->redondeo ?? 0, 2, ',', '.') }}</td>
+                                <td style="font-size: 15px;">{{ number_format($item->total, 2, ',', '.') }}</td>
                                 <td style="font-size: 15px;">
                                     {{ \Carbon\Carbon::parse($item->vencimiento)->format('d/m/Y') }}</td>
-                                <td style="font-size: 15px;">{{ $item->comision ?? '-' }}</td>
                                {{--  <td style="font-size: 15px;">{{ $item->observaciones }}</td> --}}
                             </tr>
                         @endforeach
