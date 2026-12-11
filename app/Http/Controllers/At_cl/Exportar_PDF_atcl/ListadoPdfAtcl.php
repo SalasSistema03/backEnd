@@ -50,7 +50,7 @@ class ListadoPdfAtcl
             $query = $filtrosService->aplicarFiltrosUnificados($request->all());
 
             // Carga las relaciones que usa la vista en la misma consulta.
-            $propiedades = $query->with(['observacionesPropiedades', 'tipoInmueble', 'historialEstadosAlquiler'])->get();
+            $propiedades = $query->with(['observacionesPropiedades', 'tipoInmueble', 'historialEstadosAlquiler', 'video'])->get();
 
             // El precio se ordena sobre la colección ya cargada.
             if ($request->orden === 'precio_asc' || $request->orden === 'precio_desc') {
@@ -116,6 +116,19 @@ class ListadoPdfAtcl
                 } else {
 
                     $propiedad->antiguedad = "-";
+                }
+
+                // Fecha más reciente de fotos y videos según los campos seleccionados en informacionMostrar.
+                $camposMostrar = is_array($informacionMostrar) ? $informacionMostrar : [];
+
+                if (in_array('foto', $camposMostrar, true)) {
+                    $maxFoto = $propiedad->fotos?->max('updated_at');
+                    $propiedad->fecha_foto = $maxFoto ? Carbon::parse($maxFoto)->format('d/m/Y') : null;
+                }
+
+                if (in_array('video', $camposMostrar, true)) {
+                    $maxVideo = $propiedad->video?->max('updated_at');
+                    $propiedad->fecha_video = $maxVideo ? Carbon::parse($maxVideo)->format('d/m/Y') : null;
                 }
             }
 

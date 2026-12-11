@@ -167,9 +167,11 @@
                         @endif
                         @if (in_array('foto', $campos))
                         <th>Fotos</th>
+                        <th>Fecha Foto</th>
                         @endif
                         @if (in_array('video', $campos))
                         <th>Videos</th>
+                        <th>Fecha Video</th>
                         @endif
                         @if (in_array('documentacion', $campos))
                         <th>Documentación</th>
@@ -357,6 +359,7 @@
                             NO
                             @endif
                         </td>
+                        <td>{{ $propiedad->fecha_foto ?? '-' }}</td>
                         @endif
 
                         @if (in_array('video', $campos))
@@ -367,6 +370,7 @@
                             NO
                             @endif
                         </td>
+                        <td>{{ $propiedad->fecha_video ?? '-' }}</td>
                         @endif
 
                         @if (in_array('documentacion', $campos))
