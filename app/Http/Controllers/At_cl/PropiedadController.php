@@ -1545,8 +1545,21 @@ class PropiedadController
         }
     }
 
+    /** Valida las fotos nuevas (y sus comentarios) que pueden venir con el alta/edición de una tasación. */
+    private function validarFotosTasacion(Request $request): void
+    {
+        $request->validate([
+            'fotos' => 'nullable|array',
+            'fotos.*' => 'file|mimes:jpg,jpeg,png|max:20480',
+            'comentarios' => 'nullable|array',
+            'comentarios.*' => 'nullable|string|max:2000',
+        ]);
+    }
+
     public function propiedadTasacion(Request $request)
     {
+        $this->validarFotosTasacion($request);
+
         try {
             $resultado = (new TasacionService)->precargaTasacion($request);
 
@@ -1565,6 +1578,8 @@ class PropiedadController
 
     public function actualizarTasacion(Request $request, $id)
     {
+        $this->validarFotosTasacion($request);
+
         try {
             $resultado = (new TasacionService)->actualizarTasacion((int) $id, $request);
 
@@ -1619,7 +1634,8 @@ class PropiedadController
                 'propietarioRelacion.telefonos',
                 'localidad',
                 /* 'tasadorUsuario', */
-                'tasadorSector.usuario'
+                'tasadorSector.usuario',
+                'fotos'
             ])
                 ->where('asignada', '=', 0)
                 ->orderByDesc('id')
