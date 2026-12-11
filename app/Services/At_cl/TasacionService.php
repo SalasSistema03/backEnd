@@ -90,32 +90,34 @@ class TasacionService
 
         try {
             $tasacion = Tasaciones::create([
-                'tipo_inmueble' => $request->inmuebleId,
-                'calle' => $request->id_calle,
-                'numero_calle' => $request->numeroCalle,
-                'propietario' => $request->propietarioId,
-                'fecha' => $request->fecha,
-                'tasacion_venta' => $request->tasacionVenta,
+                'tipo_inmueble' => $this->datoEnteroNotNull($request, 'inmuebleId'),
+                'calle' => $this->datoEnteroNotNull($request, 'id_calle'),
+                'numero_calle' => $this->datoEnteroNotNull($request, 'numeroCalle'),
+                'propietario' => $this->datoEnteroNotNull($request, 'propietarioId'),
+                'fecha' => $this->datoNullable($request, 'fecha'),
+                'tasacion_venta' => $this->datoNullable($request, 'tasacionVenta'),
                 'tipo_tasacion' => $request->tipoTasacion,
-                'tasacion_alquiler' => $request->tasacionAlquiler,
+                'tasacion_alquiler' => $this->datoNullable($request, 'tasacionAlquiler'),
                 'origen' => $request->ingreso,
-                'tasador' => $request->tasadorId,
-                'costo_tasacion' => $request->costoTasacion,
+                'tasador' => $this->datoNullable($request, 'tasadorId'),
+                'costo_tasacion' => $this->datoNullable($request, 'costoTasacion'),
                 'observaciones' => $request->observaciones,
-                'folio' => $request->folio,
-                'm2_lote' => $request->m2Lote,
-                'm2_cub' => $request->m2Cub,
+                'folio' => $this->datoNullable($request, 'folio'),
+                'm2_lote' => $this->datoNullable($request, 'm2Lote'),
+                'm2_cub' => $this->datoNullable($request, 'm2Cub'),
                 'tasacion_informada_prop' => $request->tasacionInformada,
                 'piso' => $request->piso,
                 'departamento' => $request->departamento,
-                'id_localidad' => $request->localidadId,
+                'id_localidad' => $this->datoNullable($request, 'localidadId'),
             ]);
+
+            $this->procesarFotos($request, $tasacion);
 
             DB::commit();
 
             return [
                 'success' => true,
-                'data' => $tasacion,
+                'data' => $tasacion->load('fotos'),
             ];
         } catch (\Throwable $e) {
             DB::rollBack();
@@ -131,31 +133,33 @@ class TasacionService
             $tasacion = Tasaciones::findOrFail($id);
 
             $tasacion->update([
-                'tipo_inmueble' => $request->inmuebleId,
-                'calle' => $request->id_calle,
-                'numero_calle' => $request->numeroCalle,
-                'propietario' => $request->propietarioId,
-                'tasacion_venta' => $request->tasacionVenta,
+                'tipo_inmueble' => $this->datoEnteroNotNull($request, 'inmuebleId'),
+                'calle' => $this->datoEnteroNotNull($request, 'id_calle'),
+                'numero_calle' => $this->datoEnteroNotNull($request, 'numeroCalle'),
+                'propietario' => $this->datoEnteroNotNull($request, 'propietarioId'),
+                'tasacion_venta' => $this->datoNullable($request, 'tasacionVenta'),
                 'tipo_tasacion' => $request->tipoTasacion,
-                'tasacion_alquiler' => $request->tasacionAlquiler,
+                'tasacion_alquiler' => $this->datoNullable($request, 'tasacionAlquiler'),
                 'origen' => $request->ingreso,
-                'tasador' => $request->tasadorId,
-                'costo_tasacion' => $request->costoTasacion,
+                'tasador' => $this->datoNullable($request, 'tasadorId'),
+                'costo_tasacion' => $this->datoNullable($request, 'costoTasacion'),
                 'observaciones' => $request->observaciones,
-                'folio' => $request->folio,
-                'm2_lote' => $request->m2Lote,
-                'm2_cub' => $request->m2Cub,
+                'folio' => $this->datoNullable($request, 'folio'),
+                'm2_lote' => $this->datoNullable($request, 'm2Lote'),
+                'm2_cub' => $this->datoNullable($request, 'm2Cub'),
                 'tasacion_informada_prop' => $request->tasacionInformada,
                 'piso' => $request->piso,
                 'departamento' => $request->departamento,
-                'id_localidad' => $request->localidadId,
+                'id_localidad' => $this->datoNullable($request, 'localidadId'),
             ]);
+
+            $this->procesarFotos($request, $tasacion);
 
             DB::commit();
 
             return [
                 'success' => true,
-                'data' => $tasacion,
+                'data' => $tasacion->load('fotos'),
             ];
         } catch (\Throwable $e) {
             DB::rollBack();
@@ -167,6 +171,67 @@ class TasacionService
     {
         $tasacion = Tasaciones::find($id);
 
-        return $tasacion ? $tasacion->delete() : false;
+        if (!$tasacion) {
+            return false;
+        }
+
+        // Los archivos físicos no caen con el cascade de BD: se borran acá (best-effort).
+        $fotosService = app(TasacionFotosService::class);
+        foreach ($tasacion->fotos as $foto) {
+            $fotosService->borrarArchivo($foto->url);
+        }
+
+        return $tasacion->delete();
+    }
+
+    /** '' (multipart) o null -> null; el resto queda como viene. Solo usar en columnas nullable. */
+    private function datoNullable(Request $request, string $key)
+    {
+        $valor = $request->input($key);
+
+        return $valor === '' ? null : $valor;
+    }
+
+    /** Columnas int NOT NULL (tipo_inmueble, calle, numero_calle, propietario): vacío -> 0, como hacía el '' de antes. */
+    private function datoEnteroNotNull(Request $request, string $key): int
+    {
+        $valor = $request->input($key);
+
+        return ($valor === null || $valor === '') ? 0 : (int) $valor;
+    }
+
+    /**
+     * Aplica los cambios de fotos del alta/edición: elimina las indicadas,
+     * actualiza comentarios de las existentes y guarda las nuevas (`fotos[]`
+     * con `comentarios[]` en el mismo orden).
+     */
+    private function procesarFotos(Request $request, Tasaciones $tasacion): void
+    {
+        $fotosService = app(TasacionFotosService::class);
+
+        $eliminadas = $request->input('fotos_eliminadas');
+        if (is_string($eliminadas)) {
+            $eliminadas = json_decode($eliminadas, true);
+        }
+        if (is_array($eliminadas) && $eliminadas) {
+            $fotosService->eliminarPorIds($tasacion, array_map('intval', $eliminadas));
+        }
+
+        $modificadas = $request->input('fotos_modificadas');
+        if (is_string($modificadas)) {
+            $modificadas = json_decode($modificadas, true);
+        }
+        if (is_array($modificadas) && $modificadas) {
+            $fotosService->aplicarModificadas($tasacion, $modificadas);
+        }
+
+        if ($request->hasFile('fotos')) {
+            $fotosService->guardar(
+                $tasacion,
+                $request->file('fotos'),
+                $request->input('comentarios', []),
+                auth('api')->id()
+            );
+        }
     }
 }

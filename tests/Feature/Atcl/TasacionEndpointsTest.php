@@ -130,6 +130,25 @@ describe('POST /api/v1/propiedad/tasacion (crear)', function () {
             'costo_tasacion' => null,
         ]);
     });
+
+    it('guarda sin calle/inmueble/propietario seleccionados (columnas NOT NULL quedan en 0)', function () {
+        $payload = payloadDesdeFront();
+        $payload['inmuebleId'] = '';
+        $payload['id_calle'] = null;
+        $payload['numeroCalle'] = '';
+        $payload['propietarioId'] = null;
+
+        $response = $this->postJson('/api/v1/propiedad/tasacion', $payload);
+        $response->assertCreated();
+
+        $this->assertDatabaseHas('tasaciones', [
+            'id' => $response->json('data.id'),
+            'tipo_inmueble' => 0,
+            'calle' => 0,
+            'numero_calle' => 0,
+            'propietario' => 0,
+        ]);
+    });
 });
 
 describe('POST /api/v1/propiedad/tasacion/{id} (actualizar)', function () {
@@ -227,5 +246,83 @@ describe('TasacionService (unidad de integración)', function () {
 
         expect($service->eliminarTasacion($tasacion->id))->toBeTrue();
         expect($service->eliminarTasacion($tasacion->id))->toBeFalse();
+    });
+});
+
+describe('Fotos de la tasación (multipart)', function () {
+    beforeEach(function () {
+        $this->rutaTemporalFotos = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'tas_ep_test_' . uniqid();
+        \Illuminate\Support\Facades\File::makeDirectory($this->rutaTemporalFotos, 0777, true);
+        config(['tasaciones.fotos_ruta_fisica' => $this->rutaTemporalFotos]);
+    });
+
+    afterEach(function () {
+        \Illuminate\Support\Facades\File::deleteDirectory($this->rutaTemporalFotos);
+    });
+
+    it('crea la tasación con fotos y las incluye en la respuesta', function () {
+        $response = $this->post('/api/v1/propiedad/tasacion', [
+            ...payloadDesdeFront(),
+            'fotos' => [\Illuminate\Http\UploadedFile::fake()->create('frente.jpg', 10, 'image/jpeg')],
+            'comentarios' => ['frente de la casa'],
+        ]);
+
+        $response->assertCreated();
+        $id = $response->json('data.id');
+
+        $response->assertJsonPath('data.fotos.0.url', "/tasaciones/tasacion_{$id}/tasacion_{$id}_0.jpg");
+        $response->assertJsonPath('data.fotos.0.notes', 'frente de la casa');
+
+        $this->assertDatabaseHas('fotos_tasaciones', [
+            'tasacion_id' => $id,
+            'url' => "/tasaciones/tasacion_{$id}/tasacion_{$id}_0.jpg",
+            'notes' => 'frente de la casa',
+        ]);
+
+        expect(file_exists($this->rutaTemporalFotos . DIRECTORY_SEPARATOR . "tasacion_{$id}" . DIRECTORY_SEPARATOR . "tasacion_{$id}_0.jpg"))->toBeTrue();
+    });
+
+    it('al actualizar elimina fotos indicadas, edita comentarios y carga nuevas', function () {
+        $id = $this->post('/api/v1/propiedad/tasacion', [
+            ...payloadDesdeFront(),
+            'fotos' => [
+                \Illuminate\Http\UploadedFile::fake()->create('a.jpg', 10, 'image/jpeg'),
+                \Illuminate\Http\UploadedFile::fake()->create('b.jpg', 10, 'image/jpeg'),
+            ],
+            'comentarios' => ['a', 'b'],
+        ])->json('data.id');
+
+        $fotoA = \App\Models\At_cl\Foto_tasacion::where('tasacion_id', $id)->orderBy('id')->first();
+
+        $response = $this->post("/api/v1/propiedad/tasacion/{$id}", [
+            ...payloadDesdeFront(),
+            'fotos_modificadas' => json_encode([['id' => $fotoA->id, 'notes' => 'a editada']]),
+            'fotos_eliminadas' => json_encode([999999999]), // id ajeno/inexistente: no rompe
+            'fotos' => [\Illuminate\Http\UploadedFile::fake()->create('c.jpg', 10, 'image/jpeg')],
+            'comentarios' => ['c'],
+        ]);
+
+        $response->assertOk();
+        $this->assertDatabaseHas('fotos_tasaciones', ['id' => $fotoA->id, 'notes' => 'a editada']);
+        expect(\App\Models\At_cl\Foto_tasacion::where('tasacion_id', $id)->count())->toBe(3);
+
+        // Ahora se elimina una foto real junto con la actualización
+        $response = $this->post("/api/v1/propiedad/tasacion/{$id}", [
+            ...payloadDesdeFront(),
+            'fotos_eliminadas' => json_encode([$fotoA->id]),
+        ]);
+
+        $response->assertOk();
+        $this->assertDatabaseMissing('fotos_tasaciones', ['id' => $fotoA->id]);
+        expect(file_exists($this->rutaTemporalFotos . DIRECTORY_SEPARATOR . "tasacion_{$id}" . DIRECTORY_SEPARATOR . "tasacion_{$id}_0.jpg"))->toBeFalse();
+    });
+
+    it('rechaza archivos que no son imagen (error de validación)', function () {
+        $response = $this->post('/api/v1/propiedad/tasacion', [
+            ...payloadDesdeFront(),
+            'fotos' => [\Illuminate\Http\UploadedFile::fake()->create('doc.txt', 10, 'text/plain')],
+        ]);
+
+        $response->assertSessionHasErrors('fotos.0');
     });
 });

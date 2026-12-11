@@ -40,6 +40,11 @@ class Tasaciones extends Model
 
     protected $connection = 'mysql';
 
+    public function fotos()
+    {
+        return $this->hasMany(Foto_tasacion::class, 'tasacion_id')->orderBy('id');
+    }
+
     public function tipoInmueble()
     {
         return $this->belongsTo(Tipo_inmueble::class, 'tipo_inmueble');
