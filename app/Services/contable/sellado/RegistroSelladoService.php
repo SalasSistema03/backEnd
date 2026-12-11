@@ -133,12 +133,73 @@ class RegistroSelladoService
         ];
     }
 
+    /**
+     * Guarda el sellado calculado, con dos vías de resolución del registro.
+     *
+     * Con `id_registro_sellado` (precargado) se actualiza exactamente ese
+     * registro, previa validación: debe existir, coincidir en folio+empresa
+     * con lo recibido y no ser un histórico (finalizado, o de un proceso en
+     * "Reserva Caida"). Sin id se toma el elegible más reciente del
+     * folio+empresa con el mismo criterio de histórico, o se crea uno
+     * nuevo. Después, si el registro no tiene proceso dueño, se vincula a
+     * un proceso de esa propiedad que todavía no tenga sellado.
+     *
+     * @param  array  $data  Datos del formulario: `folio`, `empresa` y los
+     *                       campos para el cálculo; `resultado` (opcional)
+     *                       pisa gasto_administrativo/iva_gasto_adm del
+     *                       cálculo, e `id_registro_sellado` (opcional)
+     *                       fuerza la actualización de ese registro.
+     * @return Registro_sellado  Registro actualizado o creado.
+     *
+     * @throws \RuntimeException si el id explícito no existe, no coincide
+     *                            en folio+empresa o es un histórico.
+     */
     public function guardarSellado(array $data)
     {
         //Log::info('Datos recibidos para guardar sellado: ' . json_encode($data));
         //dd('hola');
 
         return DB::transaction(function () use ($data) {
+            // Si viene el id precargado, se valida antes de calcular: debe ser
+            // exactamente ese registro y con el mismo folio+empresa recibidos.
+            $registroPorId = null;
+            if (!empty($data['id_registro_sellado'])) {
+                $registroPorId = Registro_sellado::find($data['id_registro_sellado']);
+
+                if (!$registroPorId) {
+                    throw new \RuntimeException(
+                        "Registro de sellado no encontrado para id_registro_sellado {$data['id_registro_sellado']}."
+                    );
+                }
+
+                if ((string) $registroPorId->folio !== (string) ($data['folio'] ?? '')
+                    || (string) $registroPorId->empresa !== (string) ($data['empresa'] ?? '')) {
+                    throw new \RuntimeException(
+                        'El folio y/o la empresa del registro de sellado precargado no coinciden con los recibidos.'
+                    );
+                }
+
+                // Regla de histórico: si el registro ya está finalizado, no se
+                // altera (mismo criterio que procesarRegistroSellado). El usuario
+                // debe volver a precargar el folio.
+                if ((int) $registroPorId->finalizado === 1) {
+                    throw new \RuntimeException(
+                        'El registro de sellado ya está finalizado; vuelva a precargar el folio.'
+                    );
+                }
+
+                // Descarte adicional: si el registro pertenece a un proceso cuyo
+                // historial de estado de contrato está en "Reserva Caida"
+                // (id_estado = 6), no se toca el histórico.
+                $registroPorId->loadMissing('proceso.historialEstadoContrato');
+                $historial = $registroPorId->proceso?->historialEstadoContrato;
+                if ($historial !== null && (int) $historial->id_estado === 6) {
+                    throw new \RuntimeException(
+                        'El registro de sellado pertenece a un proceso en Reserva Caida; vuelva a precargar el folio.'
+                    );
+                }
+            }
+
             // Primero obtenemos los resultados del cálculo para estar seguros de qué guardamos
             $resultados = $this->calcularSellado($data);
 
@@ -149,57 +210,94 @@ class RegistroSelladoService
             //Llama el id del usuario actual
             $usuario_id = auth('api')->id();
 
-            // Insertamos o actualizamos en la tabla buscando por folio y empresa
-            $Registro_sellado = Registro_sellado::updateOrCreate(
-                [
-                    'folio'                   => $resultados['folio'],
-                    'empresa'                 => $data['empresa'],
-                    'finalizado'              => 0,
-                ],
-                [
-                    'cantidad_informes'       => $resultados['cantidad_informes'],
-                    'cantidad_meses'          => $resultados['cantidad_meses'],
-                    'fecha_inicio'            => $resultados['fecha_inicio'],
-                    'gasto_administrativo'    => $gastoAdministrativo,
-                    'hojas'                   => $resultados['hojas'],
-                    'informe'                 => $resultados['informe'],
-                    'inq_prop'                => $resultados['inq_prop'],
-                    'iva_gasto_adm'           => $data['resultado']['iva_gasto_adm']
-                        ?? $resultados['iva_gasto_adm'],
-                    'monto_alquiler_comercial' => $resultados['monto_alquiler_comercial'],
-                    'monto_alquiler_vivienda'  => $resultados['monto_alquiler_vivienda'],
-                    'monto_contrato'          => $resultados['monto_contrato'],
-                    'monto_documento'         => $resultados['monto_documento'],
-                    'nombre'                  => $resultados['nombre'],
-                    'prop_alquiler'           => $resultados['prop_alquiler'],
-                    'prop_doc'                => $resultados['prop_doc'],
-                    'sellado'                 => $resultados['sellado'],
-                    'tipo_contrato'           => $resultados['tipo_contrato'],
-                    'total_contrato'          => $resultados['total_contrato'],
-                    'valor_informe'           => $resultados['valor_informe'],
-                    'fecha_carga'             => $resultados['fecha_carga'],
-                    'usuario_id'              => $usuario_id,
-                    'mostrar'                 => 1,
-                    'finalizado'              => 0,
-                ]
-            );
+            $datosGuardar = [
+                'folio'                    => $resultados['folio'],
+                'empresa'                  => $data['empresa'],
+                'cantidad_informes'        => $resultados['cantidad_informes'],
+                'cantidad_meses'           => $resultados['cantidad_meses'],
+                'fecha_inicio'             => $resultados['fecha_inicio'],
+                'gasto_administrativo'     => $gastoAdministrativo,
+                'hojas'                    => $resultados['hojas'],
+                'informe'                  => $resultados['informe'],
+                'inq_prop'                 => $resultados['inq_prop'],
+                'iva_gasto_adm'            => $data['resultado']['iva_gasto_adm']
+                    ?? $resultados['iva_gasto_adm'],
+                'monto_alquiler_comercial' => $resultados['monto_alquiler_comercial'],
+                'monto_alquiler_vivienda'  => $resultados['monto_alquiler_vivienda'],
+                'monto_contrato'           => $resultados['monto_contrato'],
+                'monto_documento'          => $resultados['monto_documento'],
+                'nombre'                   => $resultados['nombre'],
+                'prop_alquiler'            => $resultados['prop_alquiler'],
+                'prop_doc'                 => $resultados['prop_doc'],
+                'sellado'                  => $resultados['sellado'],
+                'tipo_contrato'            => $resultados['tipo_contrato'],
+                'total_contrato'           => $resultados['total_contrato'],
+                'valor_informe'            => $resultados['valor_informe'],
+                'fecha_carga'              => $resultados['fecha_carga'],
+                'usuario_id'               => $usuario_id,
+                'mostrar'                  => 1,
+                'finalizado'               => 0,
+            ];
+
+            if ($registroPorId) {
+                // Precargado: se actualiza exactamente ese registro.
+                $registroPorId->update($datosGuardar);
+                $Registro_sellado = $registroPorId;
+            } else {
+                // Sin id: el elegible más reciente del folio+empresa, sin
+                // pisar históricos finalizados ni registros de procesos en
+                // "Reserva Caida" (historial_estado_contrato.id_estado = 6
+                // del proceso vinculado). Sin elegible, se crea uno nuevo.
+                $candidato = Registro_sellado::where('folio', $resultados['folio'])
+                    ->where('empresa', $data['empresa'])
+                    ->with('proceso.historialEstadoContrato')
+                    ->orderByDesc('id_registro_sellado')
+                    ->get()
+                    ->first(function ($registro) {
+                        if ($registro->finalizado == 1) {
+                            return false;
+                        }
+
+                        $historial = $registro->proceso?->historialEstadoContrato;
+
+                        return $historial?->id_estado != 6;
+                    });
+
+                if ($candidato) {
+                    $candidato->update($datosGuardar);
+                    $candidato->unsetRelation('proceso');
+                    $Registro_sellado = $candidato;
+                } else {
+                    $Registro_sellado = Registro_sellado::create($datosGuardar);
+                }
+            }
 
             // El folio y la empresa viven en empresa_propiedad, no en proceso_propiedad.
-            $propiedadIds = Empresas_propiedades::where('folio', $resultados['folio'])
-                ->where('empresa_id', $data['empresa'])
-                ->pluck('propiedad_id');
+            // Si el registro ya tiene un proceso dueño, la vinculación no se
+            // reasigna a otro proceso.
+            $procesoDueno = Proceso_propiedad::where(
+                'id_registro_sellado',
+                $Registro_sellado->id_registro_sellado
+            )->first();
 
-            $procesoPropiedad = Proceso_propiedad::whereIn('id_propiedad', $propiedadIds)
-                ->where(function ($query) {
-                    $query->whereNull('id_registro_sellado')
-                        ->orWhere('id_registro_sellado', 0);
-                })
-                ->first();
+            if (!$procesoDueno) {
+                $propiedadIds = Empresas_propiedades::where('folio', $resultados['folio'])
+                    ->where('empresa_id', $data['empresa'])
+                    ->pluck('propiedad_id');
 
-            if ($procesoPropiedad) {
-                $procesoPropiedad->update([
-                    'id_registro_sellado' => $Registro_sellado->id_registro_sellado,
-                ]);
+                $procesoPropiedad = Proceso_propiedad::whereIn('id_propiedad', $propiedadIds)
+                    ->where(function ($query) {
+                        $query->whereNull('id_registro_sellado')
+                            ->orWhere('id_registro_sellado', 0);
+                    })
+                    ->orderByDesc('id')
+                    ->first();
+
+                if ($procesoPropiedad) {
+                    $procesoPropiedad->update([
+                        'id_registro_sellado' => $Registro_sellado->id_registro_sellado,
+                    ]);
+                }
             }
 
             return $Registro_sellado;

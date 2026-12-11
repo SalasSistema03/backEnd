@@ -28,6 +28,20 @@ class ProcesoContratoService
         return Estado_contrato::all();
     }
 
+    /**
+     * Lista los procesos con contrato según los filtros recibidos.
+     *
+     * El sellado se resuelve por la vinculación del propio proceso
+     * (`id_registro_sellado` / relación `registroSellado`), no por el último
+     * registro del folio. Si el historial no tiene gastos administrativos,
+     * se completa con el `gasto_administrativo` de ese registro vinculado.
+     *
+     * @param  array  $form  Filtros opcionales: `mes` y `anio` (sobre
+     *                       `fecha_reserva`), `filtroEstado` (id_estado del
+     *                       historial), `filtroAsesor` y `folio` (búsqueda
+     *                       parcial con `like` sobre los folios de la propiedad).
+     * @return \Illuminate\Database\Eloquent\Collection
+     */
     public function getHistorialContrato($form)
     {
         $query = Proceso_propiedad::with([
@@ -74,51 +88,60 @@ class ProcesoContratoService
 
         foreach ($res as $proceso) {
             $historialEstadoContrato = $proceso->historialEstadoContrato;
-            $foliosPropiedad = $proceso->propiedad?->folios ?? collect();
-            $registroSellado = null;
+            // El sellado se resuelve por la vinculación del propio proceso
+            // (`id_registro_sellado`), no por el último registro del folio.
+            $registroSellado = $proceso->registroSellado;
 
-            if ($foliosPropiedad->isNotEmpty()) {
-                $coincideFolioEmpresa = static function ($query) use ($foliosPropiedad) {
-                    foreach ($foliosPropiedad as $folioPropiedad) {
-                        $query->orWhere(function ($subquery) use ($folioPropiedad) {
-                            $subquery->where('folio', $folioPropiedad->folio)
-                                ->where('empresa', $folioPropiedad->empresa_id);
-                        });
-                    }
-                };
-
-                $registroSellado = Registro_sellado::where($coincideFolioEmpresa)
-                    ->where('finalizado', 0)
-                    ->orderByDesc('id_registro_sellado')
-                    ->first();
-
-                if (!$registroSellado) {
-                    $registroSellado = Registro_sellado::where($coincideFolioEmpresa)
-                        ->orderByDesc('id_registro_sellado')
-                        ->first();
-                }
-            }
-
-            $registroSellado ??= $proceso->registroSellado;
-            if ($registroSellado) {
-                $proceso->setRelation('registroSellado', $registroSellado);
-            }
-
-            if ($historialEstadoContrato?->gastos_administrativos === null && $registroSellado) {
+            if ($historialEstadoContrato !== null
+                && $historialEstadoContrato->gastos_administrativos === null
+                && $registroSellado) {
                 $historialEstadoContrato->gastos_administrativos = $registroSellado->gasto_administrativo;
             }
         }
         return $res;
     }
+    /**
+     * Busca el registro de sellado precargable para un folio y una empresa.
+     *
+     * Elegible: el más reciente (mayor `id_registro_sellado`) del
+     * folio+empresa que no esté finalizado y que no esté vinculado a un
+     * proceso en "Reserva Caida". No se filtra por `mostrar`, por lo que
+     * una tirilla ya guardada con `mostrar = 1` también precarga. Al
+     * retorno se adjunta `proceso_monto` (monto_reserva del proceso
+     * vinculado) y se quita la relación `proceso` cargada para filtrar.
+     *
+     * @param  \Illuminate\Http\Request  $request  Debe traer `folio` y `empresa`.
+     * @return \App\Models\Contable\Sellado\Registro_sellado|null
+     */
     public function getSelladoPrecargado(Request $request)
     {
+        // Elegibles: mismo folio y empresa, no finalizados y sin filtrar por
+        // `mostrar` (una tirilla ya guardada con mostrar = 1 también precarga).
+        // Se descartan los vinculados a un proceso en "Reserva Caida": ese
+        // estado vive en historial_estado_contrato.id_estado (= 6) del proceso
+        // vinculado (`proceso->historialEstadoContrato`), no en el registro.
         $data = Registro_sellado::where('folio', $request->folio)
             ->where('empresa', $request->empresa)
-            ->where('mostrar', 0)
-            ->where('finalizado', '!=', '1')
-            ->first();
-        $procesoPropiedad = Proceso_propiedad::where('id_registro_sellado', $data->id_registro_sellado)->first();
-        $data->proceso_monto = $procesoPropiedad->monto_reserva;
+            ->with('proceso.historialEstadoContrato')
+            ->orderByDesc('id_registro_sellado')
+            ->get()
+            ->first(function ($registro) {
+                if ($registro->finalizado == 1) {
+                    return false;
+                }
+
+                $historial = $registro->proceso?->historialEstadoContrato;
+
+                return $historial?->id_estado != 6;
+            });
+
+        if (!$data) {
+            return null;
+        }
+
+        $data->proceso_monto = $data->proceso?->monto_reserva;
+        $data->unsetRelation('proceso');
+
         return $data;
     }
 
@@ -164,7 +187,15 @@ class ProcesoContratoService
      * crea el historial, actualiza el proceso, gestiona el sellado
      * y dispara la notificación/estado de reserva correspondiente.
      *
-     * @throws \RuntimeException si el proceso no existe o el folio ya fue calculado.
+     * Todo ocurre dentro de una transacción. El sellado solo se procesa
+     * (vía procesarRegistroSellado) si el request trae folio y al menos
+     * uno de los campos de sellado que valida requiereProcesarSellado().
+     *
+     * @param  array  $request  Datos del contrato y, si corresponde, del sellado.
+     * @param  mixed  $usuarioId  Identificador del usuario que realiza el cambio.
+     * @return Proceso_propiedad  Proceso actualizado (`fresh()` dentro de la transacción).
+     *
+     * @throws \RuntimeException si el proceso no existe.
      */
     public function actualizarEstadoContrato(array $request, $usuarioId)
     {
@@ -266,9 +297,21 @@ class ProcesoContratoService
     }
 
     /**
-     * Crea o actualiza el registro de sellado en base al folio recibido.
+     * Crea o actualiza el registro de sellado anclado al proceso recibido.
      *
-     * @throws \RuntimeException si el folio ya fue calculado previamente.
+     * La resolución nunca usa el "último por folio+empresa" genérico: si el
+     * proceso ya tiene un registro vinculado no finalizado, se actualiza
+     * ese; si está finalizado (histórico), se crea uno nuevo sin alterar
+     * el anterior; si no tiene vínculo, se adopta el pendiente del mismo
+     * folio+empresa que no tenga proceso dueño o se crea uno nuevo. Al
+     * finalizar, el proceso siempre queda revinculado al registro
+     * resultante. Al actualizar solo se escriben los campos no
+     * nulos/no vacíos (el 0 se conserva) y nunca `mostrar`/`finalizado`;
+     * al crear, el monto de alquiler del tipo no usado queda en 0.
+     *
+     * @param  array  $request  Debe traer `folio[0].folio` y `folio[0].empresa_id`.
+     * @param  Proceso_propiedad  $proceso  Proceso del contrato a actualizar.
+     * @param  Usuario|null  $usuario  Usuario actual, si está autenticado.
      */
     private function procesarRegistroSellado(array $request, Proceso_propiedad $proceso, ?Usuario $usuario): void
     {
@@ -289,45 +332,92 @@ class ProcesoContratoService
             ? Padron_sys::where('id_inquilino', $idInquilino)->value('razon_social')
             : '';
 
+        if ($nombreInquilino === null || $nombreInquilino === '') {
+            $nombreInquilino = $proceso->cliente?->nombre ?? '';
+        }
+
+        $tipoContrato = $request['tipo_contrato'] ?? null;
+        // Vivienda llega como 1 o como el string "Vivienda"; el resto
+        // (2, 3, "Comercio", "Cochera", etc.) va al monto comercial.
+        $esVivienda = $tipoContrato == 1 || $tipoContrato == 'Vivienda';
+        $precioAlquiler = $request['precio_alquiler'] ?? null;
+        $cantMeses = $request['cant_meses'] ?? null;
+
+        $montoContratoSolicitado = $request['monto_contrato'] ?? null;
+        if ($montoContratoSolicitado !== null && $montoContratoSolicitado !== '' && (float) $montoContratoSolicitado > 0) {
+            $montoContrato = $montoContratoSolicitado;
+        } elseif ($precioAlquiler !== null && $precioAlquiler !== '' && $cantMeses !== null && $cantMeses !== '') {
+            $montoContrato = $precioAlquiler * $cantMeses;
+        } else {
+            $montoContrato = null;
+        }
+
         $datosSellado = [
             'mostrar'                  => 0,
             'finalizado'               => 0,
             'folio'                    => $folioSolicitado,
             'empresa'                  => $idEmpresa,
             'nombre'                   => $nombreInquilino ?? '',
-            'cantidad_meses'           => $request['cant_meses'] ?? null,
-            'monto_alquiler_comercial' => $request['precio_alquiler'] ?? null,
+            'cantidad_meses'           => $cantMeses,
+            'monto_alquiler_comercial' => $esVivienda ? null : $precioAlquiler,
+            'monto_alquiler_vivienda'  => $esVivienda ? $precioAlquiler : null,
+            'monto_contrato'           => $montoContrato,
             'monto_documento'          => $request['monto'] ?? null,
-            //'monto_contrato'           => $request['monto_contrato'] ?? null,
             'hojas'                    => $request['chojas'] ?? null,
             'informe'                  => $request['informe'] ?? null,
             'cantidad_informes'        => $request['CantInforme'] ?? null,
-            'tipo_contrato'            => $request['tipo_contrato'] ?? null,
+            'tipo_contrato'            => $tipoContrato,
             'inq_prop'                 => $request['inquilino_propietario'] ?? null,
             'fecha_inicio'             => $request['fecha_inicio_contrato'] ?? null,
             'usuario_id'               => $usuario->id ?? null,
             'gasto_administrativo'     => $request['gastos_administrativos'] ?? null,
-           
+
         ];
 
-       
-        $folioEncontrado = Registro_sellado::where('folio', $folioSolicitado)
-            ->where('empresa', $idEmpresa)
-            ->orderByDesc('id_registro_sellado')
-            ->first();
+        // Se filtra null/'' (el 0 se conserva) y se excluyen mostrar/finalizado
+        // para no pisar esos flags ni los importes ya calculados de un registro
+        // existente (sellado, total_contrato, prop_* , valor_informe, etc.).
+        $datosActualizar = array_filter(
+            $datosSellado,
+            fn ($valor, $campo) => !in_array($campo, ['mostrar', 'finalizado'], true)
+                && $valor !== null
+                && $valor !== '',
+            ARRAY_FILTER_USE_BOTH
+        );
 
-        if ($folioEncontrado) {
-            $datosActualizar = array_filter(
-                $datosSellado,
-                fn ($valor, $campo) => !in_array($campo, ['mostrar', 'finalizado'], true)
-                    && $valor !== null
-                    && $valor !== '',
-                ARRAY_FILTER_USE_BOTH
-            );
-            $folioEncontrado->update($datosActualizar);
-            $registro = $folioEncontrado;
+        // Al crear, el monto del tipo no usado queda en 0 (mismo criterio que
+        // montoAlquilerComercialVivienda); al actualizar ese lado va filtrado
+        // por null y no se pisa.
+        $datosCrear = $datosSellado;
+        $datosCrear[$esVivienda ? 'monto_alquiler_comercial' : 'monto_alquiler_vivienda'] = 0;
+
+        // Ancla por proceso: nunca se actualiza el "último por folio+empresa"
+        // genérico ni un registro vinculado a otro proceso distinto.
+        $registroDelProceso = $proceso->registroSellado;
+
+        if ($registroDelProceso && $registroDelProceso->finalizado != 1) {
+            $registroDelProceso->update($datosActualizar);
+            $registro = $registroDelProceso;
+        } elseif ($registroDelProceso) {
+            // El registro vinculado está finalizado (histórico): no se altera,
+            // se crea uno nuevo y el proceso se revincula al final.
+            $registro = Registro_sellado::create($datosCrear);
         } else {
-            $registro = Registro_sellado::create($datosSellado);
+            // Sin registro vinculado: se adopta un pendiente del mismo
+            // folio+empresa que no tenga dueño; si no hay, se crea uno nuevo.
+            $pendienteSinDueno = Registro_sellado::where('folio', $folioSolicitado)
+                ->where('empresa', $idEmpresa)
+                ->with('proceso')
+                ->orderByDesc('id_registro_sellado')
+                ->get()
+                ->first(fn ($candidato) => $candidato->finalizado != 1 && $candidato->proceso === null);
+
+            if ($pendienteSinDueno) {
+                $pendienteSinDueno->update($datosActualizar);
+                $registro = $pendienteSinDueno;
+            } else {
+                $registro = Registro_sellado::create($datosCrear);
+            }
         }
 
         $proceso->update(['id_registro_sellado' => $registro->id_registro_sellado]);
