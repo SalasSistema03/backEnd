@@ -23,6 +23,13 @@ use Illuminate\Support\Facades\Log;
 
 class ProcesoContratoService
 {
+    /**
+     * ID del estado "ALQUILADA" en la tabla estado_alquileres.
+     * Se usa al guardar la fecha de entrega de llaves para cambiar el
+     * estado de la propiedad a ALQUILADA (id = 3 según el seeder).
+     */
+    private const ESTADO_ALQUILADA = 3;
+
     public function EstadosContrato()
     {
         return Estado_contrato::all();
@@ -211,6 +218,16 @@ class ProcesoContratoService
             }
 
             $this->actualizarDatosProceso($proceso, $request, $historialEstadoContrato->id);
+
+            // Si se informa la fecha de entrega de llaves, la propiedad pasa a
+            // estado ALQUILADA (id = 3) salvo que ya lo esté.
+            $fechaEntregaLlaves = $request['fecha_finalizacion_firma_cobro'] ?? null;
+            if (!empty($fechaEntregaLlaves)) {
+                $propiedad = $proceso->propiedad;
+                if ($propiedad && $propiedad->id_estado_alquiler != self::ESTADO_ALQUILADA) {
+                    $propiedad->update(['id_estado_alquiler' => self::ESTADO_ALQUILADA]);
+                }
+            }
 
             $usuario = Usuario::find($usuarioId);
             $folio = $this->obtenerFolioPropiedad($proceso->id_propiedad);
