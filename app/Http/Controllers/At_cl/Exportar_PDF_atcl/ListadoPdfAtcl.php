@@ -935,17 +935,14 @@ class ListadoPdfAtcl
                     ? $usernamesById[$propiedad->asesor]
                     : '-';
 
-                $historial = $propiedad->fecha_ofrecimiento;
-                $propiedad->fecha_antiguedad = Carbon::parse($historial);
-                $propiedad->antiguedad = $this->formatearAntiguedad($historial);
+                // Antigüedad del ofrecimiento: fecha de ofrecimiento; si falta, la del último
+                // historial de alquiler y, como último respaldo, la fecha de alta del registro.
+                $fecha = $propiedad->fecha_ofrecimiento
+                    ?: optional($propiedad->historialEstadosAlquiler)->fecha_alquiler
+                    ?: $propiedad->created_at;
 
-                if ($historial && !empty($historial->fecha_alquiler)) {
-                    $propiedad->fecha_antiguedad = Carbon::parse($historial->fecha_alquiler);
-                    $propiedad->antiguedad = $this->formatearAntiguedad($historial->fecha_alquiler);
-                } else {
-                    $propiedad->fecha_antiguedad = Carbon::parse($propiedad->created_at);
-                    $propiedad->antiguedad = $this->formatearAntiguedad($propiedad->created_at);
-                }
+                $propiedad->fecha_antiguedad = Carbon::parse($fecha);
+                $propiedad->antiguedad = $this->formatearAntiguedad($fecha);
             }
 
             // Agrupa por tipo de inmueble (grupos en orden alfabético) y dentro de cada grupo ordena por fecha_antiguedad.
