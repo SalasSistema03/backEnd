@@ -39,6 +39,7 @@ class FiltrosPdfService
         $this->aplicarFiltroCartel($query, $filtros);
         $this->aplicarFiltroLlave($query, $filtros);
         $this->aplicarFiltroCaptador($query, $filtros, $sector);
+        $this->aplicarFiltroAutorizacion($query, $filtros, $sector);
 
         $this->aplicarFiltroImportePorSector($query, $filtros, $sector);
         $this->aplicarOrdenPorSector($query, $filtros, $sector);
@@ -148,6 +149,31 @@ class FiltrosPdfService
             $campo = ($sector === 'Alquiler') ? 'captador_int_a' : 'captador_int_v';
             $query->where($campo, $filtros['captador']);
         }
+    }
+
+    /**
+     * Filtra por autorización del sector: autorizacion_alquiler en Alquiler y autorizacion_venta en Venta.
+     *
+     * Solo se aplica el filtro cuando el valor normalizado es 'SI' o 'NO', con
+     * comparación estricta sobre la columna del sector (sin incluir NULL ni '').
+     * Un valor ausente, vacío o distinto de 'SI'/'NO' no filtra (Todos), lo que
+     * mantiene retrocompatibilidad con clientes que no envían el parámetro.
+     *
+     * @param  Builder  $query  Consulta sobre Propiedad a la que se agrega el filtro.
+     * @param  array  $filtros  Filtros recibidos; se lee la clave opcional 'autorizacion'.
+     * @param  string  $sector  Sector actual ('Venta' o 'Alquiler').
+     */
+    private function aplicarFiltroAutorizacion(Builder $query, array $filtros, string $sector): void
+    {
+        $valorCrudo = $filtros['autorizacion'] ?? '';
+        $valor = is_scalar($valorCrudo) ? strtoupper(trim((string) $valorCrudo)) : '';
+
+        if (!in_array($valor, ['SI', 'NO'], true)) {
+            return;
+        }
+
+        $campo = ($sector === 'Alquiler') ? 'autorizacion_alquiler' : 'autorizacion_venta';
+        $query->where($campo, $valor);
     }
 
     // ========== FILTROS POR SECTOR ==========

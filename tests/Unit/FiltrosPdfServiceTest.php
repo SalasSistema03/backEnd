@@ -32,3 +32,87 @@ test('it does not filter properties by key when all are requested', function () 
 
     expect($query->toSql())->not->toContain('`llave`');
 });
+
+test('it filters sale properties with autorizacion SI', function () {
+    $query = (new FiltrosPdfService())->aplicarFiltrosUnificados([
+        'sector' => 'Venta',
+        'autorizacion' => 'SI',
+    ]);
+
+    expect($query->toSql())->toContain('`autorizacion_venta` = ?')
+        ->and($query->toSql())->not->toContain('`autorizacion_alquiler`')
+        ->and($query->getBindings())->toContain('SI');
+});
+
+test('it filters sale properties with autorizacion NO', function () {
+    $query = (new FiltrosPdfService())->aplicarFiltrosUnificados([
+        'sector' => 'Venta',
+        'autorizacion' => 'NO',
+    ]);
+
+    expect($query->toSql())->toContain('`autorizacion_venta` = ?')
+        ->and($query->toSql())->not->toContain('`autorizacion_alquiler`')
+        ->and($query->getBindings())->toContain('NO');
+});
+
+test('it does not filter by autorizacion when empty string is requested in Venta', function () {
+    $query = (new FiltrosPdfService())->aplicarFiltrosUnificados([
+        'sector' => 'Venta',
+        'autorizacion' => '',
+    ]);
+
+    expect($query->toSql())->not->toContain('`autorizacion_venta`')
+        ->and($query->toSql())->not->toContain('`autorizacion_alquiler`');
+});
+
+test('it does not filter by autorizacion when the key is absent in Venta', function () {
+    $query = (new FiltrosPdfService())->aplicarFiltrosUnificados([
+        'sector' => 'Venta',
+    ]);
+
+    expect($query->toSql())->not->toContain('`autorizacion_venta`')
+        ->and($query->toSql())->not->toContain('`autorizacion_alquiler`');
+});
+
+test('it does not filter by autorizacion when null is requested in Venta', function () {
+    $query = (new FiltrosPdfService())->aplicarFiltrosUnificados([
+        'sector' => 'Venta',
+        'autorizacion' => null,
+    ]);
+
+    expect($query->toSql())->not->toContain('`autorizacion_venta`')
+        ->and($query->toSql())->not->toContain('`autorizacion_alquiler`');
+});
+
+test('it filters rental properties with autorizacion SI using the rental column', function () {
+    $query = (new FiltrosPdfService())->aplicarFiltrosUnificados([
+        'sector' => 'Alquiler',
+        'autorizacion' => 'SI',
+    ]);
+
+    expect($query->toSql())->toContain('`autorizacion_alquiler` = ?')
+        ->and($query->toSql())->not->toContain('`autorizacion_venta`')
+        ->and($query->getBindings())->toContain('SI');
+});
+
+test('it does not filter by autorizacion when an invalid value is requested', function () {
+    $query = (new FiltrosPdfService())->aplicarFiltrosUnificados([
+        'sector' => 'Venta',
+        'autorizacion' => 'PENDIENTE',
+    ]);
+
+    expect($query->toSql())->not->toContain('`autorizacion_venta`')
+        ->and($query->toSql())->not->toContain('`autorizacion_alquiler`')
+        ->and($query->getBindings())->not->toContain('PENDIENTE');
+});
+
+test('it normalizes autorizacion value with spaces and lowercase before filtering', function () {
+    $query = (new FiltrosPdfService())->aplicarFiltrosUnificados([
+        'sector' => 'Venta',
+        'autorizacion' => ' si ',
+    ]);
+
+    expect($query->toSql())->toContain('`autorizacion_venta` = ?')
+        ->and($query->getBindings())->toContain('SI')
+        ->and($query->getBindings())->not->toContain(' si ');
+});
