@@ -41,6 +41,7 @@ use App\Http\Controllers\proceso\RepactadoConversacionController;
 use App\Http\Controllers\proceso\FotoInventarioController;
 use App\Http\Controllers\proceso\DocumentoInventarioController;
 use App\Http\Controllers\Dpto\InventarioVideoController;
+use App\Http\Controllers\Dpto\RescicionController;
 use App\Http\Controllers\impuesto\Expensas\ExpensasController;
 use App\Models\At_cl\Zona;
 use App\Models\At_cl\Tipo_inmueble;
@@ -355,6 +356,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/documentosInventario', [DocumentoInventarioController::class, 'index']);
         Route::post('/documentosInventario', [DocumentoInventarioController::class, 'store']);
         Route::delete('/documentosInventario/{id}', [DocumentoInventarioController::class, 'destroy']);
+        // Resciciones (Dpto Técnico): andamiaje del listado
+        Route::get('/getHistorialResciciones', [RescicionController::class, 'getHistorial']);
         // Fideicomiso
         Route::prefix('fideicomiso')->group(function () {
 
