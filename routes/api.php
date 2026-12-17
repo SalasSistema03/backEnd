@@ -356,8 +356,12 @@ Route::prefix('v1')->group(function () {
         Route::get('/documentosInventario', [DocumentoInventarioController::class, 'index']);
         Route::post('/documentosInventario', [DocumentoInventarioController::class, 'store']);
         Route::delete('/documentosInventario/{id}', [DocumentoInventarioController::class, 'destroy']);
-        // Resciciones (Dpto Técnico): andamiaje del listado
+        // Resciciones (Dpto Técnico)
         Route::get('/getHistorialResciciones', [RescicionController::class, 'getHistorial']);
+        Route::get('/getRescicionesDelMes', [RescicionController::class, 'getDelMes']);
+        Route::get('/getRescicionesFiltrado', [RescicionController::class, 'getFiltrado']);
+        Route::get('/getObservacionesRescicion', [RescicionController::class, 'getObservaciones']);
+        Route::put('/updateRescicion', [RescicionController::class, 'update']);
         // Fideicomiso
         Route::prefix('fideicomiso')->group(function () {
 

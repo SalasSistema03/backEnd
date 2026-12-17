@@ -45,6 +45,25 @@ class RepactadoService
      */
     public function getRepactadoDelMes(Request $request)
     {
+        return $this->cargarDelMes($request);
+    }
+
+    /**
+     * Carga los historiales del período según el modelo y el modo del servicio.
+     *
+     * Valida mes, año y empresa, selecciona los contratos del modo (repactado o
+     * rescisión), descarta los reemplazados y unifica por folio. Luego registra
+     * cada propiedad en el historial configurado dentro de una transacción,
+     * omitiendo las que no tienen propiedad asociada a la empresa. Si no se
+     * cargó ningún registro y tampoco había cargas previas, informa que no hay
+     * propiedades asociadas a la empresa.
+     *
+     * @param Request $request Período y empresa de la carga (mes, anio, empresa).
+     * @return array Estructura con success, message, data, insertados, omitidos y existentes.
+     * @throws \RuntimeException Cuando ningún folio tiene propiedad asociada a la empresa.
+     */
+    protected function cargarDelMes(Request $request)
+    {
         $datos = $request->validate([
             'mes' => ['required', 'integer', 'between:1,12'],
             'anio' => ['required', 'integer', 'digits:4'],
@@ -58,62 +77,13 @@ class RepactadoService
         // El período se expresa como AAAAMM para poder compararlo con LEFT(fecha, 7).
         $periodo = sprintf('%04d-%02d', $anio, $mes);
 
-        // contratos_cabecera aporta el contrato y su empresa, contratos_detalle los
-        // alquileres pactados y view_propiedades el folio (carpeta) y la dirección de
-        // la propiedad. Se toma el mayor monto de alquiler del contrato porque cada
-        // actualización de alquiler genera un detalle con su propio importe.
-        // El campo finaliza calcula la fecha efectiva de cierre (rescisión anticipada o
-        // vencimiento) y motivo distingue el motivo por el que termina el contrato.
-        // El filtro por período exige que el vencimiento o la rescisión ocurran en el
-        // mes analizado y descarta los contratos ya rescindidos con anterioridad.
-        // La condición documentos = 'N' toma el mismo tipo de contrato que se usa
-        // en PropiedadService::obtenerAlquiler; más abajo se descartan los que ya
-        // tienen un contrato posterior para la misma casa y empresa.
-        $resultados = DB::connection('mysql2')->select(
-            "
-            SELECT DISTINCT cc.id_contrato_cabecera, vp.carpeta AS folio, cc.comienza, cc.finaliza AS finaliza, cc.id_inquilino,
-                            cc.id_casa, vp.direccion,
-                        MAX(cd.monto_alquiler) AS monto_alquiler,
-                            (SELECT cd2.reconocimiento 
-                                FROM contratos_detalle cd2
-                                WHERE cd2.id_contrato_cabecera = cc.id_contrato_cabecera
-                            ORDER BY cd2.monto_alquiler DESC
-                            LIMIT 1) AS reconocimiento,
-
-    (SELECT rp.documentos
-     FROM repactados rp
-     WHERE rp.id_contrato_cabecera = cc.id_contrato_cabecera
-     ORDER BY rp.id_repactado DESC
-     LIMIT 1) AS monto_documento,
-
-    'VTO. CONTRATO' AS motivo
-
-FROM contratos_cabecera AS cc, contratos_detalle AS cd, view_propiedades AS vp
-
-WHERE
-    cc.id_contrato_cabecera = cd.id_contrato_cabecera
-    AND cc.id_casa = vp.id_casa
-    AND LEFT(cc.finaliza, 7) = ?
-    AND (
-        cc.rescicion = '0000-00-00'
-        OR cc.rescicion >= cc.finaliza
-    )
-    AND cc.id_empresa = ?
-    AND cc.documentos = 'N'
-
-GROUP BY
-    cc.id_contrato_cabecera,
-    cc.id_casa
-            ",
-            [$periodo, $empresa]
-        );
-        //Log::info($resultados);
+        $resultados = $this->consultaContratosDelMes($periodo, $empresa);
 
 
         if (empty($resultados)) {
             return [
                 'success' => true,
-                'message' => 'No se encontraron repactados para el período seleccionado.',
+                'message' => $this->mensajeSinRepactados(),
                 'data' => [],
             ];
         }
@@ -142,7 +112,7 @@ GROUP BY
         if (empty($resultados)) {
             return [
                 'success' => true,
-                'message' => 'No se encontraron repactados para el período seleccionado.',
+                'message' => $this->mensajeSinRepactados(),
                 'data' => [],
             ];
         }
@@ -158,7 +128,9 @@ GROUP BY
 
         // La propiedad se resuelve por folio y empresa desde empresa_propiedad, que es
         // la tabla donde se cargan los folios de cada empresa.
-        $carga = DB::connection('mysql10')->transaction(function () use ($resultados, $empresa, $periodo, $usuario) {
+        $modelo = $this->modeloHistorial();
+
+        $carga = DB::connection('mysql10')->transaction(function () use ($resultados, $empresa, $periodo, $usuario, $modelo) {
             $insertados = 0;
             $omitidos = [];
             $existentes = [];
@@ -175,7 +147,7 @@ GROUP BY
                 }
 
                 // Una propiedad no puede tener dos repactados cargados en el mismo período.
-                $existe = Historial_estado_repactado::where('periodo_cargado', $periodo)
+                $existe = $modelo::where('periodo_cargado', $periodo)
                     ->where('propiedad_id', $propiedadId)
                     ->exists();
 
@@ -184,22 +156,10 @@ GROUP BY
                     continue;
                 }
 
-                $montoDocumento = (float) ($r->monto_documento ?? 0);
-                $reconocimiento = (float) ($r->reconocimiento ?? 0);
-
-                Historial_estado_repactado::create([
-                    'monto_alquiler_viejo' => $r->monto_alquiler,
-                    'monto_documento' => $montoDocumento,
-                    'reconocimiento' => $reconocimiento,
-                    // El total del repactado se compone del alquiler viejo, el monto
-                    // del documento y el reconocimiento que se descuenta.
-                    'total' => round((float) $r->monto_alquiler + $montoDocumento - $reconocimiento, 2),
-                    'periodo_cargado' => $periodo,
-                    'propiedad_id' => $propiedadId,
-                    'inicio_contrato' => $r->comienza,
-                    'vencimiento_contrato' => $r->finaliza,
-                    'quien_guardo' => $usuario->id ?? null,
-                ]);
+                $modelo::create(array_merge(
+                    $this->atributosCreacion($r, $empresa, $periodo, $usuario, (int) $propiedadId),
+                    $this->atributosExtraCarga()
+                ));
 
                 $insertados++;
             }
@@ -216,13 +176,13 @@ GROUP BY
         // empresa consultada.
         if ($carga['insertados'] === 0 && empty($carga['existentes'])) {
             throw new \RuntimeException(
-                'No se pudieron cargar repactados: no hay propiedades asociadas a la empresa seleccionada.'
+                $this->mensajeCargaSinPropiedades()
             );
         }
 
         return [
             'success' => true,
-            'message' => 'Repactados cargados correctamente.',
+            'message' => $this->mensajeCargaCorrecta(),
             'data' => $resultados,
             'insertados' => $carga['insertados'],
             'omitidos' => $carga['omitidos'],
@@ -283,6 +243,21 @@ GROUP BY
      * @return array Repartición de filas para el listado, en formato camelCase.
      */
     public function getRepactadoFiltrado(Request $request)
+    {
+        return $this->listarFiltrado($request);
+    }
+
+    /**
+     * Lista los historiales del modelo configurado con uno o más filtros opcionales.
+     *
+     * Valida los filtros, resuelve los folios de la empresa, toma la versión de
+     * mayor ID de cada propiedad en el período y enriquece cada fila con el
+     * estado, la propiedad, el inquilino, el propietario y la tasación.
+     *
+     * @param Request $request Filtros opcionales de período, empresa, folio, estado, dirección y usuario.
+     * @return array Listado de filas en formato camelCase.
+     */
+    protected function listarFiltrado(Request $request)
     {
         $datos = $request->validate([
             'mes' => ['nullable', 'integer', 'between:1,12'],
@@ -350,8 +325,12 @@ GROUP BY
             return [];
         }
 
-        $historialesQuery = Historial_estado_repactado::query()
+        $modelo = $this->modeloHistorial();
+
+        $historialesQuery = $modelo::query()
             ->whereIn('propiedad_id', $folios->keys()->all());
+
+        $this->aplicarFiltroMotivo($historialesQuery);
 
         if ($anio !== null && $mes !== null) {
             $historialesQuery->where('periodo_cargado', sprintf('%04d-%02d', $anio, $mes));
@@ -716,6 +695,23 @@ GROUP BY
      */
     public function updateRepactado(Request $request)
     {
+        return $this->actualizar($request);
+    }
+
+    /**
+     * Registra una nueva versión del historial editado según el modelo configurado.
+     *
+     * Conserva los valores económicos fijos de la carga, recalcula el total,
+     * completa la fecha de cierre si faltaba, guarda en `fecha_carga` la fecha
+     * y hora del comentario y actualiza las referencias del proceso mediante el
+     * hook del modo.
+     *
+     * @param Request $request Datos editables del historial.
+     * @return array Estructura con success, message y data.
+     * @throws \RuntimeException Cuando el historial o el estado no existen.
+     */
+    protected function actualizar(Request $request)
+    {
         $datos = $request->validate([
             'id' => ['required', 'integer'],
             'estado' => ['required', 'integer'],
@@ -731,13 +727,15 @@ GROUP BY
             'reconocimiento' => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        $historialActualizado = DB::connection('mysql10')->transaction(function () use ($datos) {
-            $historial = Historial_estado_repactado::query()
+        $modelo = $this->modeloHistorial();
+
+        $historialActualizado = DB::connection('mysql10')->transaction(function () use ($datos, $modelo) {
+            $historial = $modelo::query()
                 ->lockForUpdate()
                 ->find($datos['id']);
 
             if (!$historial) {
-                throw new \RuntimeException('El repactado seleccionado no existe.');
+                throw new \RuntimeException($this->mensajeNoExiste());
             }
 
             $estado = Estado_repactado::find($datos['estado']);
@@ -775,6 +773,7 @@ GROUP BY
                 'condicion' => $datos['condicion'] ?? null,
                 'situacion' => $datos['situacion'] ?? null,
                 'observaciones_estado' => $datos['observaciones_estado'] ?? null,
+                'fecha_carga' => now(),
                 'comentario_inq' => $datos['comentario_inq'] ?? null,
                 'comentario_prop' => $datos['comentario_prop'] ?? null,
                 'nuevo_valor_alquiler' => $datos['nuevo_valor_alquiler'] ?? null,
@@ -786,15 +785,14 @@ GROUP BY
             ]);
             $nuevoHistorial->save();
 
-            Proceso_propiedad::where('id_historial_estado_repactado', $historial->id)
-                ->update(['id_historial_estado_repactado' => $nuevoHistorial->id]);
+            $this->actualizarReferenciasProceso($historial, $nuevoHistorial);
 
             return $nuevoHistorial;
         });
 
         return [
             'success' => true,
-            'message' => 'Repactado actualizado correctamente.',
+            'message' => $this->mensajeActualizado(),
             'data' => $historialActualizado,
         ];
     }
@@ -1082,5 +1080,197 @@ GROUP BY
 
         return isset($ultimoContratoPorCasa[$clave])
             && (int) $ultimoContratoPorCasa[$clave] === $idContrato;
+    }
+
+    /**
+     * Atributos propios del modo que se guardan al crear cada historial.
+     *
+     * El repactado guarda montos y fechas del contrato; las rescisiones
+     * reemplazan este método para guardar solo sus columnas.
+     *
+     * @param object $resultado Fila del contrato consultado.
+     * @param int $empresa Empresa seleccionada.
+     * @param string $periodo Período AAAAMM.
+     * @param Usuario|null $usuario Usuario autenticado.
+     * @param int $propiedadId Propiedad asociada al folio.
+     * @return array
+     */
+    protected function atributosCreacion($resultado, int $empresa, string $periodo, ?Usuario $usuario, int $propiedadId): array
+    {
+        $montoDocumento = (float) ($resultado->monto_documento ?? 0);
+        $reconocimiento = (float) ($resultado->reconocimiento ?? 0);
+
+        return [
+            'monto_alquiler_viejo' => $resultado->monto_alquiler,
+            'monto_documento' => $montoDocumento,
+            'reconocimiento' => $reconocimiento,
+            // El total del repactado se compone del alquiler viejo, el monto
+            // del documento y el reconocimiento que se descuenta.
+            'total' => round((float) $resultado->monto_alquiler + $montoDocumento - $reconocimiento, 2),
+            'periodo_cargado' => $periodo,
+            'propiedad_id' => $propiedadId,
+            'inicio_contrato' => $resultado->comienza,
+            'vencimiento_contrato' => $resultado->finaliza,
+            'quien_guardo' => $usuario->id ?? null,
+        ];
+    }
+
+    /**
+     * Clase del modelo de historial que usa el servicio.
+     *
+     * @return class-string
+     */
+    protected function modeloHistorial(): string
+    {
+        return Historial_estado_repactado::class;
+    }
+
+    /**
+     * Atributos adicionales que se agregan al crear cada historial.
+     *
+     * @return array
+     */
+    protected function atributosExtraCarga(): array
+    {
+        return [];
+    }
+
+    /**
+     * Aplica al listado el filtro propio del modo, si corresponde.
+     *
+     * @param \Illuminate\Database\Eloquent\Builder $query Consulta de historiales.
+     * @return void
+     */
+    protected function aplicarFiltroMotivo($query): void
+    {
+    }
+
+    /**
+     * Actualiza las referencias externas al historial reemplazado.
+     *
+     * El repactado mueve proceso_propiedad al nuevo historial; las rescisiones
+     * no tocan esa relación.
+     *
+     * @param \Illuminate\Database\Eloquent\Model $historial Historial anterior.
+     * @param \Illuminate\Database\Eloquent\Model $nuevoHistorial Historial nuevo.
+     * @return void
+     */
+    protected function actualizarReferenciasProceso($historial, $nuevoHistorial): void
+    {
+        Proceso_propiedad::where('id_historial_estado_repactado', $historial->id)
+            ->update(['id_historial_estado_repactado' => $nuevoHistorial->id]);
+    }
+
+    /**
+     * Mensaje cuando la carga no encuentra contratos en el período.
+     *
+     * @return string
+     */
+    protected function mensajeSinRepactados(): string
+    {
+        return 'No se encontraron repactados para el período seleccionado.';
+    }
+
+    /**
+     * Mensaje cuando la carga termina correctamente.
+     *
+     * @return string
+     */
+    protected function mensajeCargaCorrecta(): string
+    {
+        return 'Repactados cargados correctamente.';
+    }
+
+    /**
+     * Mensaje cuando no hay propiedades asociadas a la empresa.
+     *
+     * @return string
+     */
+    protected function mensajeCargaSinPropiedades(): string
+    {
+        return 'No se pudieron cargar repactados: no hay propiedades asociadas a la empresa seleccionada.';
+    }
+
+    /**
+     * Mensaje cuando el historial a actualizar no existe.
+     *
+     * @return string
+     */
+    protected function mensajeNoExiste(): string
+    {
+        return 'El repactado seleccionado no existe.';
+    }
+
+    /**
+     * Mensaje cuando el historial se actualiza correctamente.
+     *
+     * @return string
+     */
+    protected function mensajeActualizado(): string
+    {
+        return 'Repactado actualizado correctamente.';
+    }
+
+    /**
+     * Devuelve los contratos del período y la empresa que corresponden al modo.
+     *
+     * En repactado busca los vencimientos del mes. Las subclases que usan otro
+     * criterio (por ejemplo rescisión) sobrescriben este método.
+     *
+     * @param string $periodo Período AAAAMM.
+     * @param int $empresa Empresa seleccionada.
+     * @return array Filas de contratos candidatos.
+     */
+    protected function consultaContratosDelMes(string $periodo, int $empresa): array
+    {
+            // contratos_cabecera aporta el contrato y su empresa, contratos_detalle los
+            // alquileres pactados y view_propiedades el folio (carpeta) y la dirección de
+            // la propiedad. Se toma el mayor monto de alquiler del contrato porque cada
+            // actualización de alquiler genera un detalle con su propio importe.
+            // El campo finaliza calcula la fecha efectiva de cierre (rescisión anticipada o
+            // vencimiento) y motivo distingue el motivo por el que termina el contrato.
+            // El filtro por período exige que el vencimiento o la rescisión ocurran en el
+            // mes analizado y descarta los contratos ya rescindidos con anterioridad.
+            // La condición documentos = 'N' toma el mismo tipo de contrato que se usa
+            // en PropiedadService::obtenerAlquiler; más abajo se descartan los que ya
+            // tienen un contrato posterior para la misma casa y empresa.
+            return DB::connection('mysql2')->select(
+                "
+                SELECT DISTINCT cc.id_contrato_cabecera, vp.carpeta AS folio, cc.comienza, cc.finaliza AS finaliza, cc.id_inquilino,
+                                cc.id_casa, vp.direccion,
+                            MAX(cd.monto_alquiler) AS monto_alquiler,
+                                (SELECT cd2.reconocimiento 
+                                    FROM contratos_detalle cd2
+                                    WHERE cd2.id_contrato_cabecera = cc.id_contrato_cabecera
+                                ORDER BY cd2.monto_alquiler DESC
+                                LIMIT 1) AS reconocimiento,
+
+        (SELECT rp.documentos
+         FROM repactados rp
+         WHERE rp.id_contrato_cabecera = cc.id_contrato_cabecera
+         ORDER BY rp.id_repactado DESC
+         LIMIT 1) AS monto_documento,
+
+        'VTO. CONTRATO' AS motivo
+
+    FROM contratos_cabecera AS cc, contratos_detalle AS cd, view_propiedades AS vp
+
+    WHERE
+        cc.id_contrato_cabecera = cd.id_contrato_cabecera
+        AND cc.id_casa = vp.id_casa
+        AND LEFT(cc.finaliza, 7) = ?
+        AND (
+            cc.rescicion = '0000-00-00'
+            OR cc.rescicion >= cc.finaliza
+        )
+        AND cc.id_empresa = ?
+        AND cc.documentos = 'N'
+
+    GROUP BY
+        cc.id_contrato_cabecera,
+        cc.id_casa
+                ",
+                [$periodo, $empresa]
+            );
     }
 }

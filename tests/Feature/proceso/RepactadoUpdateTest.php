@@ -61,6 +61,7 @@ it('crea una nueva versión del historial y mueve el proceso de propiedad al nue
     expect($nuevoHistorial->id)->not->toBe($historial->id)
         ->and($nuevoHistorial->cuenta_corriente)->toBe('Buena')
         ->and((float) $nuevoHistorial->total)->toBe(1150.0)
+        ->and($nuevoHistorial->fecha_carga)->not->toBeNull()
         ->and(Historial_estado_repactado::findOrFail($historial->id)->cuenta_corriente)->toBe('Mala')
         ->and(Proceso_propiedad::findOrFail($proceso->id)->id_historial_estado_repactado)->toBe($nuevoHistorial->id);
 });

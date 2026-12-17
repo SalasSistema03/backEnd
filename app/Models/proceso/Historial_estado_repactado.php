@@ -11,6 +11,8 @@ use App\Models\proceso\Estado_reserva;
  *
  * Cada fila conserva el estado registrado junto con los valores económicos,
  * las condiciones y los comentarios asociados a ese momento del proceso.
+ * `fecha_carga` guarda la fecha y hora del comentario de las versiones creadas
+ * al actualizar el repactado.
  *
  * Utiliza la conexión `mysql10`, correspondiente a la base de datos del
  * proceso inmobiliario.
@@ -45,6 +47,7 @@ class Historial_estado_repactado extends Model
         'fecha_cierre',
         'gestor',
         'observaciones_estado',
+        'fecha_carga',
         'condicion',
         'situacion',
         'total',
