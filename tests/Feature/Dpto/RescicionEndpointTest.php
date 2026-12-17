@@ -531,6 +531,80 @@ it('responde 404 si la fila de rescisión de observaciones no existe', function 
         ]);
 });
 
+it('rechaza un origen inválido al obtener observaciones', function () {
+    $usuario = Usuario::query()->first();
+
+    if (! $usuario) {
+        $this->markTestSkipped('La base configurada no tiene usuarios.');
+    }
+
+    $this->actingAs($usuario, 'api')
+        ->getJson('/api/v1/getObservacionesRescicion?id=1&origen=otro')
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['origen']);
+});
+
+it('responde 404 si el repactado de observaciones no existe', function () {
+    $usuario = Usuario::query()->first();
+
+    if (! $usuario) {
+        $this->markTestSkipped('La base configurada no tiene usuarios.');
+    }
+
+    $this->actingAs($usuario, 'api')
+        ->getJson('/api/v1/getObservacionesRescicion?id=999999999&origen=repactado')
+        ->assertStatus(404)
+        ->assertJson([
+            'success' => false,
+            'message' => 'El repactado seleccionado no existe.',
+        ]);
+});
+
+it('obtiene observaciones usando una fila base de repactado', function () {
+    $usuario = Usuario::query()->first();
+    $estado = Estado_repactado::query()->first();
+
+    if (! $usuario || ! $estado) {
+        $this->markTestSkipped('La base configurada no tiene usuarios o estados de repactado.');
+    }
+
+    $conexion = DB::connection('mysql10');
+    $conexion->beginTransaction();
+
+    try {
+        $propiedadId = 999999995;
+        $periodo = '2099-08';
+
+        $idRepactado = $conexion->table('historial_estado_repactado')->insertGetId([
+            'estado' => $estado->id,
+            'propiedad_id' => $propiedadId,
+            'periodo_cargado' => $periodo,
+            'observaciones_estado' => 'Origen repactado',
+            'quien_guardo' => $usuario->id,
+            'fecha_carga' => '2026-12-16 11:00:00',
+            'monto_alquiler_viejo' => 1000,
+            'monto_documento' => 0,
+            'reconocimiento' => 0,
+            'inicio_contrato' => '2099-01-01',
+            'vencimiento_contrato' => '2099-08-31',
+        ]);
+
+        $response = $this->actingAs($usuario, 'api')
+            ->getJson('/api/v1/getObservacionesRescicion?id=' . $idRepactado . '&origen=repactado');
+
+        $response->assertOk()->assertJson([
+            'success' => true,
+            'data' => [
+                'repactados' => [
+                    ['id' => $idRepactado, 'observacion' => 'Origen repactado'],
+                ],
+            ],
+        ]);
+    } finally {
+        $conexion->rollBack();
+    }
+});
+
 it('devuelve observaciones de rescisión y repactado del mismo período con username resuelto', function () {
     $usuario = Usuario::query()->first();
     $estado = Estado_repactado::query()->first();

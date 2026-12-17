@@ -301,21 +301,29 @@ class RescicionService extends RepactadoService
      * las filas sin observación y se ordenan de la más reciente a la más antigua.
      * El usuario de cada fila se resuelve al username de quien la cargó o modificó.
      *
-     * @param Request $request ID de la fila de rescisión.
+     * @param Request $request ID y origen de la fila seleccionada.
      * @return array Estructura con success y data (rescisiones y repactados).
-     * @throws ValidationException Cuando falta el id o no es un entero válido.
-     * @throws \RuntimeException Cuando la fila de rescisión no existe.
+     * @throws ValidationException Cuando faltan datos o el origen no es válido.
+     * @throws \RuntimeException Cuando la fila seleccionada no existe.
      */
     public function getObservacionesRescicion(Request $request): array
     {
         $datos = $request->validate([
             'id' => ['required', 'integer', 'min:1'],
+            'origen' => ['sometimes', 'string', 'in:rescicion,repactado'],
         ]);
 
-        $base = Historial_estado_rescicion::query()->find($datos['id']);
+        $origen = $datos['origen'] ?? 'rescicion';
+        $base = $origen === 'repactado'
+            ? Historial_estado_repactado::query()->find($datos['id'])
+            : Historial_estado_rescicion::query()->find($datos['id']);
 
         if (!$base) {
-            throw new \RuntimeException($this->mensajeNoExiste());
+            throw new \RuntimeException(
+                $origen === 'repactado'
+                    ? 'El repactado seleccionado no existe.'
+                    : $this->mensajeNoExiste()
+            );
         }
 
         $propiedadId = $base->propiedad_id;
