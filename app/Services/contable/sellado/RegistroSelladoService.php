@@ -9,21 +9,39 @@ use App\Services\contable\sellado\ValorGastoAdminitrativoService;
 use App\Services\contable\sellado\ValorHojaService;
 use App\Services\contable\sellado\ValorSelladoService;
 use App\Services\contable\sellado\ValorDatosRegistralesService;
+use App\Services\contrato\InquilinoContratoService;
 use App\Models\contable\sellado\Valor_registro_extra;
 use Illuminate\Support\Facades\Log;
 use App\Models\Proceso\Proceso_propiedad;
 use App\Models\At_cl\Empresas_propiedades;
 
+/**
+ * Calcula, guarda y precarga registros de sellado y centraliza los valores de
+ * cálculo (gasto administrativo, hoja, sellado y datos registrales).
+ */
 class RegistroSelladoService
 {
 
+    /**
+     * @param  InquilinoContratoService|null  $inquilinoContratoService  Resolver
+     *                                                                    del nombre del inquilino por folio+empresa; opcional para no romper instanciaciones manuales (se resuelve por contenedor si es null).
+     */
     public function __construct(
         protected ValorGastoAdminitrativoService $valorGastoAdminitrativo,
         protected ValorHojaService $valorHoja,
         protected ValorSelladoService $valorSellado,
         protected ValorDatosRegistralesService $valorDatosRegistrales,
-        protected DatosCalculoService $datosCalculoService
+        protected DatosCalculoService $datosCalculoService,
+        protected ?InquilinoContratoService $inquilinoContratoService = null
     ) {}
+
+    /**
+     * Obtiene el resolver de inquilinos, instanciándolo por contenedor si no se inyectó.
+     */
+    private function inquilinoContratoService(): InquilinoContratoService
+    {
+        return $this->inquilinoContratoService ??= app(InquilinoContratoService::class);
+    }
 
 
     //Este metodo a parte de todos lo registros de sellado - se encarga de mostrar los datos de calculo
@@ -151,13 +169,22 @@ class RegistroSelladoService
      *                       fuerza la actualización de ese registro.
      * @return Registro_sellado  Registro actualizado o creado.
      *
-     * @throws \RuntimeException si el id explícito no existe, no coincide
-     *                            en folio+empresa o es un histórico.
+     * @throws \RuntimeException si faltan folio o empresa, si el id explícito
+     *                            no existe, no coincide en folio+empresa o es
+     *                            un histórico.
      */
     public function guardarSellado(array $data)
     {
         //Log::info('Datos recibidos para guardar sellado: ' . json_encode($data));
         //dd('hola');
+
+        // Validación previa: sin folio o empresa el cálculo falla con error de
+        // PHP; se responde con una excepción de negocio controlada.
+        $folio = $data['folio'] ?? null;
+        $empresa = $data['empresa'] ?? null;
+        if ($folio === null || $folio === '' || $empresa === null || $empresa === '') {
+            throw new \RuntimeException('Faltan datos obligatorios: folio y empresa.');
+        }
 
         return DB::transaction(function () use ($data) {
             // Si viene el id precargado, se valida antes de calcular: debe ser
@@ -202,6 +229,16 @@ class RegistroSelladoService
 
             // Primero obtenemos los resultados del cálculo para estar seguros de qué guardamos
             $resultados = $this->calcularSellado($data);
+
+            // El nombre del inquilino se recalcula por folio+empresa al guardar;
+            // si el resolver no encuentra valor se conserva el nombre recibido
+            // en los datos (carga manual).
+            $nombreResuelto = $this->inquilinoContratoService()
+                ->resolverNombrePorFolioEmpresa($data['folio'] ?? null, $data['empresa'] ?? null);
+
+            if ($nombreResuelto !== null && $nombreResuelto !== '') {
+                $resultados['nombre'] = $nombreResuelto;
+            }
 
             $gastoAdministrativo = $data['resultado']['gasto_administrativo']
                 ?? $resultados['gasto_administrativo']

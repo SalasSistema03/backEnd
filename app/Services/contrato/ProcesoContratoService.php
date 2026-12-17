@@ -10,9 +10,6 @@ use App\Models\proceso\Historial_estado_contrato;
 use App\Models\proceso\Historial_estado_dpto;
 use App\Models\proceso\Proceso_propiedad;
 use App\Models\proceso\Historial_estado_reserva;
-use App\Models\sys\Contratos_cabecera_sys;
-use App\Models\sys\Padron_sys;
-use App\Models\sys\Propiedades_sys;
 use App\Models\usuarios_y_permisos\Usuario;
 use App\Notifications\RecordatorioNotificacion;
 use App\Services\contable\sellado\PermitirAccesoSelladoService;
@@ -21,6 +18,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 
+/**
+ * Gestiona el ciclo de vida del contrato en el proceso de propiedad: historial
+ * de estados, actualización de datos, sellado vinculado y notificaciones.
+ */
 class ProcesoContratoService
 {
     /**
@@ -29,6 +30,22 @@ class ProcesoContratoService
      * estado de la propiedad a ALQUILADA (id = 3 según el seeder).
      */
     private const ESTADO_ALQUILADA = 3;
+
+    /**
+     * @param  InquilinoContratoService|null  $inquilinoContratoService  Resolver
+     *                                                                    del nombre del inquilino por folio+empresa; si es null se resuelve por contenedor.
+     */
+    public function __construct(
+        protected ?InquilinoContratoService $inquilinoContratoService = null
+    ) {}
+
+    /**
+     * Obtiene el resolver de inquilinos, instanciándolo por contenedor si no se inyectó.
+     */
+    private function inquilinoContratoService(): InquilinoContratoService
+    {
+        return $this->inquilinoContratoService ??= app(InquilinoContratoService::class);
+    }
 
     public function EstadosContrato()
     {
@@ -129,7 +146,7 @@ class ProcesoContratoService
         // vinculado (`proceso->historialEstadoContrato`), no en el registro.
         $data = Registro_sellado::where('folio', $request->folio)
             ->where('empresa', $request->empresa)
-            ->with('proceso.historialEstadoContrato')
+            ->with(['proceso.historialEstadoContrato', 'proceso.cliente'])
             ->orderByDesc('id_registro_sellado')
             ->get()
             ->first(function ($registro) {
@@ -144,6 +161,23 @@ class ProcesoContratoService
 
         if (!$data) {
             return null;
+        }
+
+        // El nombre del inquilino se recalcula al vuelo por folio+empresa para
+        // no devolver el valor congelado en el registro (solo en la respuesta,
+        // sin persistirlo). Si el resolver no encuentra valor, se usa el cliente
+        // del proceso o, en última instancia, el nombre ya almacenado.
+        $nombreResuelto = $this->inquilinoContratoService()
+            ->resolverNombrePorFolioEmpresa($request->folio, $request->empresa);
+
+        if ($nombreResuelto !== null && $nombreResuelto !== '') {
+            $data->nombre = $nombreResuelto;
+        } else {
+            $nombreCliente = $data->proceso?->cliente?->nombre;
+
+            if ($nombreCliente !== null && $nombreCliente !== '') {
+                $data->nombre = $nombreCliente;
+            }
         }
 
         $data->proceso_monto = $data->proceso?->monto_reserva;
@@ -335,19 +369,10 @@ class ProcesoContratoService
         $folioSolicitado = $request['folio'][0]['folio'];
         $idEmpresa = $request['folio'][0]['empresa_id'];
 
-        $idCasa = Propiedades_sys::where('carpeta', $folioSolicitado)->value('id_casa');
-
-        $contrato = Contratos_cabecera_sys::where('id_casa', $idCasa)
-            ->where('id_empresa', $idEmpresa)
-            ->orderByDesc('id_contrato_cabecera')
-            ->first(['id_inquilino', 'comienza']);
-
-        $idInquilino = $contrato?->id_inquilino;
-        $comienza = $contrato?->comienza;
-
-        $nombreInquilino = $idInquilino
-            ? Padron_sys::where('id_inquilino', $idInquilino)->value('razon_social')
-            : '';
+        // Nombre del inquilino vigente según el último contrato por `comienza`;
+        // si no se resuelve, se conserva el cliente del proceso como fallback.
+        $nombreInquilino = $this->inquilinoContratoService()
+            ->resolverNombrePorFolioEmpresa($folioSolicitado, $idEmpresa);
 
         if ($nombreInquilino === null || $nombreInquilino === '') {
             $nombreInquilino = $proceso->cliente?->nombre ?? '';
