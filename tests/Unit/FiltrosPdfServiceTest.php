@@ -106,6 +106,66 @@ test('it does not filter by autorizacion when an invalid value is requested', fu
         ->and($query->getBindings())->not->toContain('PENDIENTE');
 });
 
+test('it filters rental properties with mascota SI', function () {
+    $query = (new FiltrosPdfService())->aplicarFiltrosUnificados([
+        'sector' => 'Alquiler',
+        'mascota' => 'SI',
+    ]);
+
+    expect($query->toSql())->toContain('`mascota` = ?')
+        ->and($query->getBindings())->toContain('SI')
+        ->and($query->getBindings())->not->toContain('si');
+});
+
+test('it filters rental properties with mascota NO including null and empty values', function () {
+    $query = (new FiltrosPdfService())->aplicarFiltrosUnificados([
+        'sector' => 'Alquiler',
+        'mascota' => 'NO',
+    ]);
+
+    expect($query->toSql())->toContain('`mascota` = ?')
+        ->and($query->toSql())->toContain('`mascota` is null')
+        ->and($query->getBindings())->toContain('NO')
+        ->and($query->getBindings())->toContain('');
+});
+
+test('it does not filter by mascota when all are requested in Alquiler', function () {
+    $query = (new FiltrosPdfService())->aplicarFiltrosUnificados([
+        'sector' => 'Alquiler',
+        'mascota' => '',
+    ]);
+
+    expect($query->toSql())->not->toContain('`mascota`');
+});
+
+test('it does not filter by mascota when the key is absent in Alquiler', function () {
+    $query = (new FiltrosPdfService())->aplicarFiltrosUnificados([
+        'sector' => 'Alquiler',
+    ]);
+
+    expect($query->toSql())->not->toContain('`mascota`');
+});
+
+test('it normalizes mascota value with spaces and lowercase before filtering', function () {
+    $query = (new FiltrosPdfService())->aplicarFiltrosUnificados([
+        'sector' => 'Alquiler',
+        'mascota' => ' no ',
+    ]);
+
+    expect($query->toSql())->toContain('`mascota` is null')
+        ->and($query->getBindings())->toContain('NO')
+        ->and($query->getBindings())->not->toContain(' no ');
+});
+
+test('it does not filter by mascota in Venta', function () {
+    $query = (new FiltrosPdfService())->aplicarFiltrosUnificados([
+        'sector' => 'Venta',
+        'mascota' => 'SI',
+    ]);
+
+    expect($query->toSql())->not->toContain('`mascota`');
+});
+
 test('it normalizes autorizacion value with spaces and lowercase before filtering', function () {
     $query = (new FiltrosPdfService())->aplicarFiltrosUnificados([
         'sector' => 'Venta',

@@ -137,6 +137,10 @@
                         @if (in_array('inmueble', $campos))
                         <th>Inmueble</th>
                         @endif
+                        {{-- La columna Mascota solo se incluye en Alquiler y cuando se seleccionó en "Información a mostrar". --}}
+                        @if (in_array('mascota', $campos) && $sector === 'Alquiler')
+                        <th>Mascota</th>
+                        @endif
 
                         @if (in_array('precio', $campos))
                         <th>Precio</th>
@@ -303,6 +307,10 @@
 
                         @if (in_array('inmueble', $campos))
                         <td>{{ $propiedad->tipoInmueble->inmueble ?? '' }}</td>
+                        @endif
+                        {{-- Los registros sin mascota registrada (nulo o vacío) se muestran como NO. --}}
+                        @if (in_array('mascota', $campos) && $sector === 'Alquiler')
+                        <td>{{ strtoupper($propiedad->mascota ?: 'NO') }}</td>
                         @endif
 
 

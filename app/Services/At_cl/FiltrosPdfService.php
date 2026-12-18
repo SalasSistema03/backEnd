@@ -38,6 +38,7 @@ class FiltrosPdfService
         $this->aplicarFiltroEstadoPorSector($query, $filtros, $sector);
         $this->aplicarFiltroCartel($query, $filtros);
         $this->aplicarFiltroLlave($query, $filtros);
+        $this->aplicarFiltroMascota($query, $filtros);
         $this->aplicarFiltroCaptador($query, $filtros, $sector);
         $this->aplicarFiltroAutorizacion($query, $filtros, $sector);
 
@@ -138,6 +139,42 @@ class FiltrosPdfService
                 $query->whereNull('llave')->orWhere('llave', '<=', 0);
             });
         }
+    }
+
+    /**
+     * Filtra por mascota en Alquiler: 'SI' exige mascota = 'SI'; 'NO' incluye
+     * 'NO', vacío y nulo (propiedades sin mascota registrada).
+     *
+     * La opción Todos llega vacía o ausente y no agrega condición. Los valores
+     * se normalizan con mayúsculas y sin espacios; cualquier otro valor no filtra.
+     *
+     * @param  Builder  $query  Consulta sobre Propiedad a la que se agrega el filtro.
+     * @param  array  $filtros  Filtros recibidos; se lee la clave opcional 'mascota'.
+     */
+    private function aplicarFiltroMascota(Builder $query, array $filtros): void
+    {
+        if (($filtros['sector'] ?? 'Venta') !== 'Alquiler') {
+            return;
+        }
+
+        $valorCrudo = $filtros['mascota'] ?? '';
+        $valor = is_scalar($valorCrudo) ? strtoupper(trim((string) $valorCrudo)) : '';
+
+        if (!in_array($valor, ['SI', 'NO'], true)) {
+            return;
+        }
+
+        if ($valor === 'SI') {
+            $query->where('mascota', 'SI');
+
+            return;
+        }
+
+        $query->where(function (Builder $query) {
+            $query->where('mascota', 'NO')
+                ->orWhereNull('mascota')
+                ->orWhere('mascota', '');
+        });
     }
 
     /**
