@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Model;
  * Edificio o consorcio administrado dentro del módulo de expensas.
  *
  * Persiste los datos de facturación del consorcio. Cuando el método de pago
- * es DEPOSITO se utilizan además el titular y el CUIT de la cuenta bancaria.
+ * es DEPOSITO se utilizan además el titular, el CUIT y el tipo de cuenta bancaria.
  */
 class Exp_edificio extends Model
 {
@@ -36,7 +36,9 @@ class Exp_edificio extends Model
         'numero_cbu',
         // Datos del titular utilizados cuando el método de pago es DEPOSITO.
         'titular',
-        'cuit'
+        'cuit',
+        // Clasificación de la cuenta bancaria informada para pagos por DEPOSITO.
+        'tipo_cuenta'
     ];
 
     // Si la tabla no tiene created_at / updated_at

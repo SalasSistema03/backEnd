@@ -393,7 +393,7 @@ class ExpensasService
      * @param  int|string       $anio           Año de vencimiento a consultar.
      * @param  int|string|null  $administrador  ID del administrador de consorcio (opcional).
      * @param  int|string|null  $consorcio      ID del edificio/consorcio (opcional).
-     * @return \Illuminate\Support\Collection
+     * @return \Illuminate\Support\Collection Broches enriquecidos con los datos asociados para el PDF.
      */
     public function obtenerDatosBrochePdf($mes, $anio, $administrador = null, $consorcio = null)
     {
@@ -422,6 +422,8 @@ class ExpensasService
                 'exp_administrador_consorcio.cuit as administrador_cuit',
                 'exp_edificios.cuit as edificio_cuit',
                 'exp_edificios.titular as edificio_titular',
+                // Alias consumido por la plantilla del PDF para distinguir el dato del edificio.
+                'exp_edificios.tipo_cuenta as edificio_tipo_cuenta',
                 'exp_unidades.piso',
                 'exp_unidades.depto',
                 'exp_unidades.observaciones',

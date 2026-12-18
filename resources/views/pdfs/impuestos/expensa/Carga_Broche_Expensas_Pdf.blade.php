@@ -152,7 +152,9 @@
             @if(strtoupper($primerItem->metodo_pago ?? '') === 'DEPOSITO')
             <p>
                 <strong>Titular:</strong> {{ $primerItem->edificio_titular ?: 'No informado' }} &nbsp;&nbsp; &nbsp;&nbsp;
-                <strong>CUIT:</strong> {{ $primerItem->edificio_cuit ?: 'No informado' }}
+                <strong>CUIT:</strong> {{ $primerItem->edificio_cuit ?: 'No informado' }} &nbsp;&nbsp; &nbsp;&nbsp;
+                {{-- Alias provisto por ExpensasService::obtenerDatosBrochePdf para el tipo de cuenta del edificio. --}}
+                <strong>Tipo de cuenta:</strong> {{ $primerItem->edificio_tipo_cuenta ?: 'No informado' }}
             </p>
             @endif
             @endif
@@ -195,7 +197,8 @@
             @if(strtoupper($itemEdif->metodo_pago ?? '') === 'DEPOSITO')
             <p>
                 <strong>Titular:</strong> {{ $itemEdif->edificio_titular ?: 'No informado' }} &nbsp;&nbsp; &nbsp;&nbsp;
-                <strong>CUIT:</strong> {{ $itemEdif->edificio_cuit ?: 'No informado' }}
+                <strong>CUIT:</strong> {{ $itemEdif->edificio_cuit ?: 'No informado' }} &nbsp;&nbsp; &nbsp;&nbsp;
+                <strong>Tipo de cuenta:</strong> {{ $itemEdif->edificio_tipo_cuenta ?: 'No informado' }}
             </p>
             @endif
                 <table class="table table-striped table-hover">
