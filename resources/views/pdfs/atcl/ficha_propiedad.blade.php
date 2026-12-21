@@ -89,7 +89,7 @@
                             🏠 TIPO INMUEBLE
                         </div>
                         <div class="col-12 ficha-propiedad_contenido text-center">
-                            {{ $propiedad['tipo_inmueble']['inmueble'] }}
+                            {{ $propiedad['tipo_inmueble']['inmueble'] ?? 'No especificado' }}
                         </div>
                     </div>
                     <hr class="mt-1 mb-1">
