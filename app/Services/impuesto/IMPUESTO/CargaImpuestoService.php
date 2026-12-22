@@ -503,6 +503,43 @@ class CargaImpuestoService
         return $numero >= 50000 && $numero <= 59999;
     }
 
+    /**
+     * Indica si un registro de carga está ACTIVO y puede entrar a un broche.
+     *
+     * Usa el estado propio del registro cuando existe; si no, considera activo
+     * cuando alguno de sus compartidos está ACTIVO. Un registro INACTIVO no
+     * debe armar broche, aunque comparta un folio de Salas.
+     *
+     * @param mixed $registro Registro de carga.
+     * @return bool
+     */
+    public static function esRegistroActivoParaBroche($registro): bool
+    {
+        $estadoPropio = strtoupper(trim((string) ($registro->estado ?? '')));
+
+        if ($estadoPropio !== '') {
+            return $estadoPropio === 'ACTIVO';
+        }
+
+        $compartidos = $registro->compartidos;
+
+        if (is_string($compartidos)) {
+            $compartidos = json_decode($compartidos, true);
+        }
+
+        if (!is_array($compartidos)) {
+            return false;
+        }
+
+        foreach ($compartidos as $comp) {
+            if (strtoupper(trim((string) ($comp['estado'] ?? ''))) === 'ACTIVO') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     //Indica si una etiqueta de num_broche pertenece a un broche especial
     private function esBrocheEspecial($numeroBroche): bool
     {
@@ -943,12 +980,17 @@ class CargaImpuestoService
                 return false;
             }
 
+            // Los registros INACTIVOS no van al broche de Salas
+            if (!self::esRegistroActivoParaBroche($registro)) {
+                return false;
+            }
+
             $compartidos = json_decode($registro->compartidos, true);
 
             if (!is_array($compartidos)) return false;
 
             foreach ($compartidos as $comp) {
-                // Incluir si comparte algún folio de Salas, sin importar su estado
+                // Incluir si comparte algún folio de Salas
                 if (isset($comp['folio']) && self::esFolioSalas($comp['folio'])) {
                     return true;
                 }
@@ -1595,8 +1637,13 @@ class CargaImpuestoService
                 return false;
             }
 
+            // Los registros INACTIVOS no van al broche de Salas
+            if (!self::esRegistroActivoParaBroche($registro)) {
+                return false;
+            }
+
             foreach ($compartidos as $item) {
-                // Incluir si comparte algún folio de Salas, sin importar su estado
+                // Incluir si comparte algún folio de Salas
                 if (isset($item['folio']) && self::esFolioSalas($item['folio'])) {
                     return true;
                 }

@@ -169,12 +169,17 @@ class PdfImpuesto
                 return false; // Los broches especiales tienen su propia exportación
             }
 
+            // Los registros INACTIVOS no van al broche de Salas
+            if (!CargaImpuestoService::esRegistroActivoParaBroche($registro)) {
+                return false;
+            }
+
             $compartidos = json_decode($registro->compartidos, true);
 
             if (!is_array($compartidos)) return false;
 
             foreach ($compartidos as $item) {
-                // Incluir si comparte algún folio de Salas, sin importar su estado
+                // Incluir si comparte algún folio de Salas
                 if (isset($item['folio']) && CargaImpuestoService::esFolioSalas($item['folio'])) {
                     return true;
                 }
