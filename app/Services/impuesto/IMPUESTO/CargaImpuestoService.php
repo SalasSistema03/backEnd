@@ -480,6 +480,29 @@ class CargaImpuestoService
         });
     }
 
+    /**
+     * Indica si un folio pertenece al rango de Salas (50000 a 59999).
+     *
+     * @param mixed $folio Folio a evaluar.
+     * @return bool
+     */
+    public static function esFolioSalas($folio): bool
+    {
+        if ($folio === null || $folio === '') {
+            return false;
+        }
+
+        $valor = trim((string) $folio);
+
+        if (!preg_match('/^\d+$/', $valor)) {
+            return false;
+        }
+
+        $numero = (int) $valor;
+
+        return $numero >= 50000 && $numero <= 59999;
+    }
+
     //Indica si una etiqueta de num_broche pertenece a un broche especial
     private function esBrocheEspecial($numeroBroche): bool
     {
@@ -805,12 +828,9 @@ class CargaImpuestoService
             // Si no se puede decodificar, lo conservamos
             if (!is_array($compartidos)) return true;
 
-            // Si tiene folio 50xxx, lo descartamos
+            // Si tiene folio de Salas, lo descartamos
             foreach ($compartidos as $comp) {
-                if (
-                    isset($comp['folio']) &&
-                    preg_match('/^50\d{3}$/', $comp['folio'])
-                ) {
+                if (isset($comp['folio']) && self::esFolioSalas($comp['folio'])) {
                     return false;
                 }
             }
@@ -866,12 +886,9 @@ class CargaImpuestoService
             // Si no se puede decodificar, lo conservamos
             if (!is_array($compartidos)) return true;
 
-            // Si tiene folio 50xxx, lo descartamos
+            // Si tiene folio de Salas, lo descartamos
             foreach ($compartidos as $comp) {
-                if (
-                    isset($comp['folio']) &&
-                    preg_match('/^50\d{3}$/', $comp['folio'])
-                ) {
+                if (isset($comp['folio']) && self::esFolioSalas($comp['folio'])) {
                     return false;
                 }
             }
@@ -921,25 +938,20 @@ class CargaImpuestoService
 
 
         $total = $registros->filter(function ($registro) {
+            // Si el registro está bajado en "S", lo descartamos
+            if (strtoupper(trim((string) ($registro->bajado ?? ''))) === 'S') {
+                return false;
+            }
+
             $compartidos = json_decode($registro->compartidos, true);
 
             if (!is_array($compartidos)) return false;
 
             foreach ($compartidos as $comp) {
-
-                // Validamos folio y estado
-                if (
-                    isset($comp['folio'], $comp['estado']) &&
-                    preg_match('/^50\d{3}$/', $comp['folio']) &&
-                    strtoupper($comp['estado']) === 'ACTIVO'
-                ) {
-                    return true; // Incluir solo si hay folio 50xxx y está ACTIVO
+                // Incluir si comparte algún folio de Salas, sin importar su estado
+                if (isset($comp['folio']) && self::esFolioSalas($comp['folio'])) {
+                    return true;
                 }
-            }
-
-            // Si el registro está bajado en "S", lo descartamos
-            if (isset($registro->bajado) && $registro->bajado === 'S') {
-                return false;
             }
 
             return false; // Excluir si no cumple condiciones
@@ -1579,16 +1591,13 @@ class CargaImpuestoService
 
             if (!is_array($compartidos)) return false;
 
-            if (isset($registro->bajado) && $registro->bajado === 'S') {
+            if (strtoupper(trim((string) ($registro->bajado ?? ''))) === 'S') {
                 return false;
             }
 
-
             foreach ($compartidos as $item) {
-                if (
-                    isset($item['folio']) &&
-                    preg_match('/^500\d+$/', (string)$item['folio']) //  solo folios que empiezan con 500
-                ) {
+                // Incluir si comparte algún folio de Salas, sin importar su estado
+                if (isset($item['folio']) && self::esFolioSalas($item['folio'])) {
                     return true;
                 }
             }

@@ -57,8 +57,8 @@ class PdfImpuesto
             if (!is_array($compartidos)) return true;
 
             foreach ($compartidos as $item) {
-                if (isset($item['folio']) && $item['folio'] >= 50000 && $item['folio'] <= 59999) {
-                    return false; // Excluir si está en el rango 50000–59999
+                if (isset($item['folio']) && CargaImpuestoService::esFolioSalas($item['folio'])) {
+                    return false; // Excluir si tiene un folio de Salas
                 }
             }
 
@@ -174,17 +174,14 @@ class PdfImpuesto
             if (!is_array($compartidos)) return false;
 
             foreach ($compartidos as $item) {
-                if (
-                    isset($item['folio'], $item['estado']) &&
-                    preg_match('/^500\d{2}$/', $item['folio']) &&   // folios 50000–50099
-                    strtoupper($item['estado']) === 'ACTIVO'
-                ) {
-                    return true; // Incluir este registro
+                // Incluir si comparte algún folio de Salas, sin importar su estado
+                if (isset($item['folio']) && CargaImpuestoService::esFolioSalas($item['folio'])) {
+                    return true;
                 }
             }
 
 
-            return false; // Excluir si no tiene folios >= 50000
+            return false; // Excluir si no tiene folios de Salas
         });
 
         // 3️⃣ Agregar propiedad "folio" (usamos el primero que sea >= 50000)
@@ -194,7 +191,7 @@ class PdfImpuesto
 
             if (is_array($compartidos)) {
                 foreach ($compartidos as $item) {
-                    if (isset($item['folio']) && $item['folio'] >= 50000) {
+                    if (isset($item['folio']) && CargaImpuestoService::esFolioSalas($item['folio'])) {
                         $folio = $item['folio'];
                         break; // tomamos el primero que cumpla
                     }
