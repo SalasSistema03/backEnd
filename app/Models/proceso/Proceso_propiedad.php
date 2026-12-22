@@ -17,7 +17,7 @@ use App\Models\usuarios_y_permisos\Usuario;
  * Vincula al cliente, la propiedad y el asesor responsable, y conserva las
  * condiciones de la reserva y del alquiler. Los campos `id_historial_*`
  * referencian el estado registrado en cada sector del proceso: reserva,
- * contrato, departamento técnico y repactación.
+ * contrato, departamento técnico, repactación y rescisión.
  *
  * Utiliza la conexión `mysql10`, correspondiente a la base de datos del
  * proceso inmobiliario.
@@ -61,6 +61,7 @@ class Proceso_propiedad extends Model
         'id_historial_estado_contrato',
         'id_historial_estado_dpto',
         'id_historial_estado_repactado',
+        'id_historial_estado_rescicion',
         'quien_cargo',
         'quien_modifico',
         'estado_alquiler_inicial',
@@ -137,6 +138,16 @@ class Proceso_propiedad extends Model
     public function historialEstadoRepactado()
     {
         return $this->belongsTo(Historial_estado_repactado::class, 'id_historial_estado_repactado', 'id');
+    }
+
+    /**
+     * Estado de rescisión asociado al proceso.
+     *
+     * @return \Illuminate\Database\Eloquent\Relations\BelongsTo
+     */
+    public function historialEstadoRescicion()
+    {
+        return $this->belongsTo(Historial_estado_rescicion::class, 'id_historial_estado_rescicion', 'id');
     }
 
     /**

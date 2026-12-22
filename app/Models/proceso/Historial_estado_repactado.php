@@ -12,7 +12,9 @@ use App\Models\proceso\Estado_reserva;
  * Cada fila conserva el estado registrado junto con los valores económicos,
  * las condiciones y los comentarios asociados a ese momento del proceso.
  * `fecha_carga` guarda la fecha y hora del comentario de las versiones creadas
- * al actualizar el repactado.
+ * al actualizar el repactado. `id_proceso_propiedad` identifica el ciclo
+ * (`proceso_propiedad`) al que pertenece la fila, para aislar las observaciones
+ * de cada ciclo de repactación/rescisión de una misma propiedad.
  *
  * Utiliza la conexión `mysql10`, correspondiente a la base de datos del
  * proceso inmobiliario.
@@ -55,6 +57,7 @@ class Historial_estado_repactado extends Model
         'comentario_prop',
         'quien_guardo',
         'propiedad_id',
+        'id_proceso_propiedad',
         'periodo_cargado',
         'monto_alquiler_viejo',
         'monto_documento',
@@ -81,11 +84,22 @@ class Historial_estado_repactado extends Model
      * Obtiene el proceso de propiedad cuyo `id_historial_estado_repactado`
      * coincide con el `id` de este historial.
      *
-     * @return \Illuminate\Database\Eloquent\Relations\BelongsTo
+     * @return \Illuminate\Database\Eloquent\Relations\HasOne
      */
     public function proceso_propiedad()
     {
-        return $this->belongsTo(Proceso_propiedad::class, 'id', 'id_historial_estado_repactado');
+        return $this->hasOne(Proceso_propiedad::class, 'id_historial_estado_repactado', 'id');
+    }
+
+    /**
+     * Obtiene el proceso de propiedad al que pertenece este historial de repactado
+     * mediante `id_proceso_propiedad`.
+     *
+     * @return \Illuminate\Database\Eloquent\Relations\BelongsTo
+     */
+    public function proceso()
+    {
+        return $this->belongsTo(Proceso_propiedad::class, 'id_proceso_propiedad', 'id');
     }
 
 

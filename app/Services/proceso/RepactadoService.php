@@ -11,10 +11,12 @@ use App\Models\At_cl\Empresas_propiedades;
 use App\Models\At_cl\Propiedad;
 use App\Models\At_cl\Tasacion;
 use App\Models\proceso\Historial_estado_repactado;
+use App\Models\proceso\Historial_estado_rescicion;
 use App\Models\proceso\Estado_repactado;
 use App\Models\proceso\Proceso_propiedad;
 use App\Models\proceso\Historial_tasaciones_repactado;
 use App\Services\At_cl\TasacionService;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
@@ -147,19 +149,27 @@ class RepactadoService
                 }
 
                 // Una propiedad no puede tener dos repactados cargados en el mismo período.
-                $existe = $modelo::where('periodo_cargado', $periodo)
+                $existente = $modelo::where('periodo_cargado', $periodo)
                     ->where('propiedad_id', $propiedadId)
-                    ->exists();
+                    ->orderByDesc('id')
+                    ->first();
 
-                if ($existe) {
+                if ($existente) {
+                    // Si la fila ya existía sin ciclo asignado (carga previa a la vinculación),
+                    // se completa la vinculación sin volver a insertar el historial.
+                    if ($existente->id_proceso_propiedad === null) {
+                        $this->vincularProcesoPropiedad((int) $propiedadId, $periodo, $existente, $r->comienza ?? null);
+                    }
                     $existentes[] = $r->folio;
                     continue;
                 }
 
-                $modelo::create(array_merge(
+                $nuevoHistorial = $modelo::create(array_merge(
                     $this->atributosCreacion($r, $empresa, $periodo, $usuario, (int) $propiedadId),
                     $this->atributosExtraCarga()
                 ));
+
+                $this->vincularProcesoPropiedad((int) $propiedadId, $periodo, $nuevoHistorial, $r->comienza ?? null);
 
                 $insertados++;
             }
@@ -1159,6 +1169,122 @@ class RepactadoService
     {
         Proceso_propiedad::where('id_historial_estado_repactado', $historial->id)
             ->update(['id_historial_estado_repactado' => $nuevoHistorial->id]);
+    }
+
+    /**
+     * Modelo de historial de la etapa complementaria (rescisión para repactado y viceversa).
+     *
+     * @return class-string
+     */
+    protected function modeloHistorialContraparte(): string
+    {
+        return Historial_estado_rescicion::class;
+    }
+
+    /**
+     * Nombre de la columna FK en `proceso_propiedad` para este modo.
+     *
+     * @return string
+     */
+    protected function columnaProcesoPropiedad(): string
+    {
+        return 'id_historial_estado_repactado';
+    }
+
+    /**
+     * Vincula el historial cargado con su `proceso_propiedad` correspondiente.
+     *
+     * Como repactado y rescisión se emiten en el mismo momento para el mismo ciclo,
+     * primero reutiliza el `proceso_propiedad` ya vinculado por la etapa contraparte
+     * en el mismo período (si la columna actual sigue libre). Si todavía no existe
+     * vínculo previo, busca un proceso elegible de la propiedad que no esté caído
+     * (ni reserva ni contrato ni inventario caídos), que tenga contrato iniciado y
+     * cuya `fecha_reserva` no supere el cierre del mes de inicio del contrato (o del
+     * período cargado cuando no hay fecha de inicio válida). Asigna ambos lados de
+     * la relación para mantener aisladas las observaciones por ciclo.
+     *
+     * @param int $propiedadId ID de la propiedad en `mysql`.
+     * @param string $periodo Período cargado (`YYYY-MM`).
+     * @param \Illuminate\Database\Eloquent\Model $historial Registro de historial.
+     * @param string|null $inicioContrato Fecha `cc.comienza` del contrato origen en `mysql2`.
+     * @return void
+     */
+    protected function vincularProcesoPropiedad(int $propiedadId, string $periodo, $historial, ?string $inicioContrato = null): void
+    {
+        $columna = $this->columnaProcesoPropiedad();
+
+        if ($historial->id_proceso_propiedad !== null) {
+            return;
+        }
+
+        $yaVinculado = Proceso_propiedad::where('id_propiedad', $propiedadId)
+            ->where($columna, $historial->id)
+            ->first();
+
+        if ($yaVinculado) {
+            $historial->update(['id_proceso_propiedad' => $yaVinculado->id]);
+            return;
+        }
+
+        // Si la etapa contraparte del mismo período ya quedó asociada a un proceso,
+        // se reutiliza ese mismo ciclo siempre que la columna actual siga disponible.
+        $modeloContraparte = $this->modeloHistorialContraparte();
+        $idProcesoContraparte = $modeloContraparte::query()
+            ->where('propiedad_id', $propiedadId)
+            ->where('periodo_cargado', $periodo)
+            ->whereNotNull('id_proceso_propiedad')
+            ->orderByDesc('id')
+            ->value('id_proceso_propiedad');
+
+        if ($idProcesoContraparte) {
+            $procesoContraparte = Proceso_propiedad::where('id', $idProcesoContraparte)
+                ->where('id_propiedad', $propiedadId)
+                ->whereNull($columna)
+                ->first();
+
+            if ($procesoContraparte) {
+                $procesoContraparte->update([$columna => $historial->id]);
+                $historial->update(['id_proceso_propiedad' => $procesoContraparte->id]);
+                return;
+            }
+        }
+
+        $fechaLimite = null;
+        if ($inicioContrato !== null && trim($inicioContrato) !== '' && trim($inicioContrato) !== '0000-00-00') {
+            try {
+                $fechaLimite = Carbon::parse($inicioContrato)->endOfMonth()->toDateString();
+            } catch (\Throwable) {
+                $fechaLimite = null;
+            }
+        }
+
+        if ($fechaLimite === null) {
+            $fechaLimite = Carbon::createFromFormat('Y-m', substr($periodo, 0, 7))
+                ->endOfMonth()
+                ->toDateString();
+        }
+
+        $procesoLibre = Proceso_propiedad::where('id_propiedad', $propiedadId)
+            ->whereNull($columna)
+            ->whereNotNull('id_historial_estado_contrato')
+            ->whereHas('historialEstadoReserva', fn ($q) => $q->where('id_estado', '!=', 4))
+            ->whereHas('historialEstadoContrato', fn ($q) => $q->where('id_estado', '!=', 6))
+            ->where(function ($query) {
+                $query->whereNull('id_historial_estado_dpto')
+                    ->orWhereHas('historialEstadoDpto', fn ($q) => $q->where('id_estado', '!=', 4));
+            })
+            ->where(function ($query) use ($fechaLimite) {
+                $query->whereNull('fecha_reserva')
+                    ->orWhereDate('fecha_reserva', '<=', $fechaLimite);
+            })
+            ->orderByDesc('fecha_reserva')
+            ->orderByDesc('id')
+            ->first();
+
+        if ($procesoLibre) {
+            $procesoLibre->update([$columna => $historial->id]);
+            $historial->update(['id_proceso_propiedad' => $procesoLibre->id]);
+        }
     }
 
     /**

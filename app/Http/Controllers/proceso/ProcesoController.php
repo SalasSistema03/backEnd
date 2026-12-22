@@ -12,6 +12,7 @@ use App\Services\contrato\ProcesoContratoService;
 use App\Services\contable\sellado\RegistroSelladoService;
 use App\Services\Dpto_Tecnico\ProcesoDptoTecnicoService;
 use App\Services\proceso\RepactadoService;
+use App\Services\proceso\RescicionService;
 
 /**
  * Controlador del módulo de procesos: reservas de alquiler, estados de contrato,
@@ -188,11 +189,16 @@ class ProcesoController extends Controller
     /**
      * Historial completo de una reserva (GET /getHistorialReservaAlquiler?id=<idProceso>).
      *
-     * Combina en una sola respuesta tres fuentes de historial del mismo proceso:
+     * Combina en una sola respuesta el historial del proceso:
      * - 'resultado': historial de estados de reserva (con el nombre de usuario de quien cargó).
      * - 'historialContratoNuevos': observaciones registradas en historial_estado_contrato,
      *   con nombre de usuario y de estado resueltos.
      * - 'historialDptoNuevos': comentarios del inventario del Departamento Técnico.
+     * - 'historialRepactados': observaciones de repactado vinculadas al proceso.
+     * - 'historialResciciones': observaciones de rescisión vinculadas al proceso.
+     *
+     * @param Request $request Trae el `id` del proceso en el parámetro `id` de la query.
+     * @return \Illuminate\Http\JsonResponse Historiales del proceso o error 500 si falla la consulta.
      */
     public function getHistorial(Request $request)
     {
@@ -201,9 +207,17 @@ class ProcesoController extends Controller
             $historial = $this->reservaService->getHistorial($idProceso);
             $historialContratoNuevos = (new ProcesoContratoService())->getObservacionesContratoNuevo($idProceso);
             $historialDptoNuevos = (new ProcesoDptoTecnicoService())->getComentarioInventario($idProceso);
+            $observacionesCierre = (is_numeric($idProceso) && (int) $idProceso > 0)
+                ? (new RescicionService())->obtenerObservacionesPorProceso((int) $idProceso)
+                : ['repactados' => [], 'rescisiones' => []];
 
-
-            return response()->json(['resultado' => $historial, 'historialContratoNuevos' => $historialContratoNuevos, 'historialDptoNuevos' => $historialDptoNuevos]);
+            return response()->json([
+                'resultado' => $historial,
+                'historialContratoNuevos' => $historialContratoNuevos,
+                'historialDptoNuevos' => $historialDptoNuevos,
+                'historialRepactados' => $observacionesCierre['repactados'],
+                'historialResciciones' => $observacionesCierre['rescisiones'],
+            ]);
         } catch (\Exception $e) {
             Log::error('Error getHistorial: ' . $e->getMessage(), ['exception' => $e]);
             return response()->json(['error' => 'Error al obtener historial.'], 500);

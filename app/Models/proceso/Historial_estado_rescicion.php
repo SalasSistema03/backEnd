@@ -17,8 +17,10 @@ use Illuminate\Database\Eloquent\Model;
  * `fecha_verificacion`, `verificado`, `fecha_cierre` y `observacion` se
  * completan a mano desde el modal de edición y `fecha_carga` guarda la fecha y
  * hora del comentario. La edición solo está habilitada para filas con motivo
- * `RESCICION`. Usa la conexión `mysql10`, de la base de
- * datos del proceso inmobiliario.
+ * `RESCICION`. `id_proceso_propiedad` identifica el ciclo (`proceso_propiedad`)
+ * al que pertenece la fila, para aislar las observaciones de cada ciclo de
+ * repactación/rescisión de una misma propiedad. Usa la conexión `mysql10`, de la
+ * base de datos del proceso inmobiliario.
  */
 class Historial_estado_rescicion extends Model
 {
@@ -38,6 +40,7 @@ class Historial_estado_rescicion extends Model
     protected $fillable = [
         'empresa_id',
         'propiedad_id',
+        'id_proceso_propiedad',
         'periodo_cargado',
         'motivo',
         'vencimiento_contrato',
@@ -67,5 +70,27 @@ class Historial_estado_rescicion extends Model
     public function usuarioVerificador()
     {
         return $this->belongsTo(Usuario::class, 'verificado', 'id');
+    }
+
+    /**
+     * Obtiene el proceso de propiedad cuyo `id_historial_estado_rescicion`
+     * apunta a este registro.
+     *
+     * @return \Illuminate\Database\Eloquent\Relations\HasOne
+     */
+    public function procesoPropiedad()
+    {
+        return $this->hasOne(Proceso_propiedad::class, 'id_historial_estado_rescicion', 'id');
+    }
+
+    /**
+     * Obtiene el proceso de propiedad al que pertenece esta rescisión
+     * mediante `id_proceso_propiedad`.
+     *
+     * @return \Illuminate\Database\Eloquent\Relations\BelongsTo
+     */
+    public function proceso()
+    {
+        return $this->belongsTo(Proceso_propiedad::class, 'id_proceso_propiedad', 'id');
     }
 }
