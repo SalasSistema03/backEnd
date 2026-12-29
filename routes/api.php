@@ -42,6 +42,7 @@ use App\Http\Controllers\proceso\FotoInventarioController;
 use App\Http\Controllers\proceso\DocumentoInventarioController;
 use App\Http\Controllers\Dpto\InventarioVideoController;
 use App\Http\Controllers\Dpto\RescicionController;
+use App\Http\Controllers\proceso\RenovacionController;
 use App\Http\Controllers\impuesto\Expensas\ExpensasController;
 use App\Models\At_cl\Zona;
 use App\Models\At_cl\Tipo_inmueble;
@@ -362,6 +363,9 @@ Route::prefix('v1')->group(function () {
         Route::get('/getRescicionesFiltrado', [RescicionController::class, 'getFiltrado']);
         Route::get('/getObservacionesRescicion', [RescicionController::class, 'getObservaciones']);
         Route::put('/updateRescicion', [RescicionController::class, 'update']);
+        // Renovaciones (gestión de contratos con condición Renueva)
+        Route::get('/getRenovacionesFiltrado', [RenovacionController::class, 'getFiltrado']);
+        Route::put('/updateRenovacion', [RenovacionController::class, 'update']);
         // Fideicomiso
         Route::prefix('fideicomiso')->group(function () {
 

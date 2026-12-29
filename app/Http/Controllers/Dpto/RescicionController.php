@@ -97,8 +97,8 @@ class RescicionController extends Controller
      * Devuelve las observaciones de rescisión y repactado del período de una fila
      * (GET /getObservacionesRescicion).
      *
-     * @param Request $request ID de la fila y origen opcional (`rescicion` o `repactado`).
-     * @return JsonResponse Estructura con success y data (rescisiones y repactados).
+     * @param Request $request ID de la fila y origen opcional (`rescicion`, `repactado` o `renovacion`).
+     * @return JsonResponse Estructura con success y data (rescisiones, repactados y renovaciones).
      */
     public function getObservaciones(Request $request)
     {

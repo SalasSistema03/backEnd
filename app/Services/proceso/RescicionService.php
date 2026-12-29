@@ -8,6 +8,7 @@ use App\Models\proceso\Estado_repactado;
 use App\Models\proceso\Historial_estado_contrato;
 use App\Models\proceso\Historial_estado_dpto;
 use App\Models\proceso\Historial_estado_repactado;
+use App\Models\proceso\Historial_estado_renovacion;
 use App\Models\proceso\Historial_estado_rescicion;
 use App\Models\proceso\Historial_estado_reserva;
 use App\Models\proceso\Proceso_propiedad;
@@ -297,16 +298,17 @@ class RescicionService extends RepactadoService
     }
 
     /**
-     * Devuelve las observaciones del ciclo completo asociado a una fila de rescisión o repactado.
+     * Devuelve las observaciones del ciclo completo asociado a una fila de rescisión, repactado o renovación.
      *
      * Si la fila base está vinculada a un `proceso_propiedad` (mediante `id_proceso_propiedad`
      * o la clave foránea del proceso), devuelve únicamente las observaciones de ese ciclo en
-     * reserva, contrato, inventario, repactado y rescisión. Si no tiene proceso vinculado,
-     * mantiene el agrupamiento por `(propiedad_id, periodo_cargado)` excluyendo filas ya
-     * vinculadas a otros procesos para evitar mezclar ciclos distintos en el mismo período.
+     * reserva, contrato, inventario, repactado, rescisión y renovación. Si no tiene proceso
+     * vinculado, mantiene el agrupamiento por `(propiedad_id, periodo_cargado)` excluyendo
+     * filas ya vinculadas a otros procesos para evitar mezclar ciclos distintos en el mismo
+     * período. Para `origen=renovacion` la base es el repactado y su ID es el del repactado.
      *
-     * @param Request $request ID y origen de la fila seleccionada.
-     * @return array Estructura con success y data (procesoPropiedadId, reservas, contratos, inventarios, rescisiones y repactados).
+     * @param Request $request ID y origen de la fila seleccionada (`rescicion`, `repactado` o `renovacion`).
+     * @return array Estructura con success y data (procesoPropiedadId, reservas, contratos, inventarios, rescisiones, repactados y renovaciones).
      * @throws ValidationException Cuando faltan datos o el origen no es válido.
      * @throws \RuntimeException Cuando la fila seleccionada no existe.
      */
@@ -314,23 +316,25 @@ class RescicionService extends RepactadoService
     {
         $datos = $request->validate([
             'id' => ['required', 'integer', 'min:1'],
-            'origen' => ['sometimes', 'string', 'in:rescicion,repactado'],
+            'origen' => ['sometimes', 'string', 'in:rescicion,repactado,renovacion'],
         ]);
 
         $origen = $datos['origen'] ?? 'rescicion';
-        $base = $origen === 'repactado'
+        // `renovacion` usa como base el repactado (su ID es el del repactado).
+        $esBaseRepactado = in_array($origen, ['repactado', 'renovacion'], true);
+        $base = $esBaseRepactado
             ? Historial_estado_repactado::query()->find($datos['id'])
             : Historial_estado_rescicion::query()->find($datos['id']);
 
         if (!$base) {
             throw new \RuntimeException(
-                $origen === 'repactado'
+                $esBaseRepactado
                     ? 'El repactado seleccionado no existe.'
                     : $this->mensajeNoExiste()
             );
         }
 
-        $columnaBase = $origen === 'repactado'
+        $columnaBase = $esBaseRepactado
             ? 'id_historial_estado_repactado'
             : 'id_historial_estado_rescicion';
 
@@ -344,13 +348,13 @@ class RescicionService extends RepactadoService
             // Respaldo defensivo cuando el proceso apunta a la fila base pero esta
             // aún no tiene persistida la referencia inversa `id_proceso_propiedad`.
             if ($base->id_proceso_propiedad === null) {
-                $claveOrigen = $origen === 'repactado' ? 'repactados' : 'rescisiones';
+                $claveOrigen = $esBaseRepactado ? 'repactados' : 'rescisiones';
                 $idsExistentes = collect($cierre[$claveOrigen])->pluck('id')->all();
 
                 if (!in_array((int) $base->id, $idsExistentes, true)) {
                     $extras = $this->formatearObservacionesRepactadoRescicion(
                         $origen === 'rescicion' ? collect([$base]) : collect(),
-                        $origen === 'repactado' ? collect([$base]) : collect()
+                        $esBaseRepactado ? collect([$base]) : collect()
                     );
                     $cierre[$claveOrigen] = collect($cierre[$claveOrigen])
                         ->concat($extras[$claveOrigen])
@@ -398,6 +402,7 @@ class RescicionService extends RepactadoService
                     'inventarios' => $this->formatearObservacionesEtapa($inventarios, $usuariosProceso),
                     'rescisiones' => $cierre['rescisiones'],
                     'repactados' => $cierre['repactados'],
+                    'renovaciones' => $cierre['renovaciones'] ?? [],
                 ],
             ];
         }
@@ -432,7 +437,19 @@ class RescicionService extends RepactadoService
             ->orderByDesc('id')
             ->get();
 
-        $cierre = $this->formatearObservacionesRepactadoRescicion($rescisiones, $repactados);
+        // Las renovaciones del fallback se limitan a las vinculadas a los
+        // repactados libres del mismo período y sin proceso asignado.
+        $idsRepactadosLibres = $repactados->pluck('id')->all();
+        $renovaciones = empty($idsRepactadosLibres)
+            ? collect()
+            : Historial_estado_renovacion::query()
+                ->where('propiedad_id', $propiedadId)
+                ->whereNull('id_proceso_propiedad')
+                ->whereIn('id_historial_estado_repactado', $idsRepactadosLibres)
+                ->orderByDesc('id')
+                ->get();
+
+        $cierre = $this->formatearObservacionesRepactadoRescicion($rescisiones, $repactados, $renovaciones);
 
         return [
             'success' => true,
@@ -443,16 +460,17 @@ class RescicionService extends RepactadoService
                 'inventarios' => [],
                 'rescisiones' => $cierre['rescisiones'],
                 'repactados' => $cierre['repactados'],
+                'renovaciones' => $cierre['renovaciones'],
             ],
         ];
     }
 
     /**
-     * Obtiene las observaciones de rescisión y repactado pertenecientes exclusivamente
-     * a un `proceso_propiedad`.
+     * Obtiene las observaciones de rescisión, repactado y renovación pertenecientes
+     * exclusivamente a un `proceso_propiedad`.
      *
      * @param int $idProceso Identificador del proceso de propiedad.
-     * @return array Arreglo con claves `rescisiones` y `repactados`.
+     * @return array Arreglo con claves `rescisiones`, `repactados` y `renovaciones`.
      */
     public function obtenerObservacionesPorProceso(int $idProceso): array
     {
@@ -466,21 +484,37 @@ class RescicionService extends RepactadoService
             ->orderByDesc('id')
             ->get();
 
-        return $this->formatearObservacionesRepactadoRescicion($rescisiones, $repactados);
+        $idsRepactados = $repactados->pluck('id')->all();
+        $renovaciones = Historial_estado_renovacion::query()
+            ->where(function ($query) use ($idProceso, $idsRepactados) {
+                $query->where('id_proceso_propiedad', $idProceso);
+
+                if (!empty($idsRepactados)) {
+                    $query->orWhereIn('id_historial_estado_repactado', $idsRepactados);
+                }
+            })
+            ->orderByDesc('id')
+            ->get();
+
+        return $this->formatearObservacionesRepactadoRescicion($rescisiones, $repactados, $renovaciones);
     }
 
     /**
-     * Formatea colecciones de rescisión y repactado al contrato común de observaciones,
-     * resolviendo los nombres de usuario y estados en consultas únicas.
+     * Formatea colecciones de rescisión, repactado y renovación al contrato común
+     * de observaciones, resolviendo los nombres de usuario y estados en consultas únicas.
      *
      * @param \Illuminate\Support\Collection $rescisiones Filas de `historial_estado_rescicion`.
      * @param \Illuminate\Support\Collection $repactados Filas de `historial_estado_repactado`.
-     * @return array Arreglo con claves `rescisiones` y `repactados`.
+     * @param \Illuminate\Support\Collection|null $renovaciones Filas de `historial_estado_renovacion`.
+     * @return array Arreglo con claves `rescisiones`, `repactados` y `renovaciones`.
      */
-    private function formatearObservacionesRepactadoRescicion($rescisiones, $repactados): array
+    private function formatearObservacionesRepactadoRescicion($rescisiones, $repactados, $renovaciones = null): array
     {
+        $renovaciones = $renovaciones ?? collect();
+
         $idsUsuarios = $rescisiones->pluck('quien_modifico')
             ->merge($repactados->pluck('quien_guardo'))
+            ->merge($renovaciones->pluck('quien_guardo'))
             ->filter()
             ->unique()
             ->values();
@@ -512,6 +546,15 @@ class RescicionService extends RepactadoService
                     'fechaCarga' => $fila->fecha_carga,
                     'estado' => $estados[$fila->estado] ?? null,
                     'observacion' => $fila->observaciones_estado,
+                    'cargadoPor' => $usuarios->get($fila->quien_guardo)?->username,
+                ];
+            })->values()->all(),
+            'renovaciones' => $renovaciones->map(function ($fila) use ($usuarios) {
+                return [
+                    'id' => $fila->id,
+                    'fechaCarga' => $fila->fecha_carga,
+                    'estado' => $fila->estado_carpeta,
+                    'observacion' => $fila->observaciones,
                     'cargadoPor' => $usuarios->get($fila->quien_guardo)?->username,
                 ];
             })->values()->all(),

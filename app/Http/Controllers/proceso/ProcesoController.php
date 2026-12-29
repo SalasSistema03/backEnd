@@ -196,6 +196,7 @@ class ProcesoController extends Controller
      * - 'historialDptoNuevos': comentarios del inventario del Departamento Técnico.
      * - 'historialRepactados': observaciones de repactado vinculadas al proceso.
      * - 'historialResciciones': observaciones de rescisión vinculadas al proceso.
+     * - 'historialRenovaciones': observaciones de renovación vinculadas al proceso.
      *
      * @param Request $request Trae el `id` del proceso en el parámetro `id` de la query.
      * @return \Illuminate\Http\JsonResponse Historiales del proceso o error 500 si falla la consulta.
@@ -209,7 +210,7 @@ class ProcesoController extends Controller
             $historialDptoNuevos = (new ProcesoDptoTecnicoService())->getComentarioInventario($idProceso);
             $observacionesCierre = (is_numeric($idProceso) && (int) $idProceso > 0)
                 ? (new RescicionService())->obtenerObservacionesPorProceso((int) $idProceso)
-                : ['repactados' => [], 'rescisiones' => []];
+                : ['repactados' => [], 'rescisiones' => [], 'renovaciones' => []];
 
             return response()->json([
                 'resultado' => $historial,
@@ -217,6 +218,7 @@ class ProcesoController extends Controller
                 'historialDptoNuevos' => $historialDptoNuevos,
                 'historialRepactados' => $observacionesCierre['repactados'],
                 'historialResciciones' => $observacionesCierre['rescisiones'],
+                'historialRenovaciones' => $observacionesCierre['renovaciones'],
             ]);
         } catch (\Exception $e) {
             Log::error('Error getHistorial: ' . $e->getMessage(), ['exception' => $e]);
