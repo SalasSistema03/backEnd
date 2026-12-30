@@ -50,10 +50,19 @@ it('ADVERSARIAL updateRescicion debe encontrar una rescisión creada con el moti
 
         expect($resultado['success'])->toBeTrue();
 
-        $actualizada = Historial_estado_rescicion::find($fila->id);
+        $idNueva = (int) $resultado['data']->id;
 
-        expect($actualizada)->not->toBeNull()
-            ->and($actualizada->observacion)->toBe('ADVERSARIAL');
+        expect($idNueva)->not->toBe((int) $fila->id);
+
+        $original = Historial_estado_rescicion::find($fila->id);
+        $nueva = Historial_estado_rescicion::find($idNueva);
+
+        expect($original)->not->toBeNull()
+            ->and($original->observacion)->toBeNull()
+            ->and($nueva)->not->toBeNull()
+            ->and($nueva->observacion)->toBe('ADVERSARIAL')
+            ->and($nueva->motivo)->toBe($original->motivo)
+            ->and($nueva->periodo_cargado)->toBe($original->periodo_cargado);
     } finally {
         $conexion->rollBack();
     }
@@ -326,7 +335,7 @@ it('ADVERSARIAL updateRescicion registra fecha_carga aunque la observación qued
             'fecha_carga' => null,
         ]);
 
-        (new RescicionService())->updateRescicion(
+        $resultado = (new RescicionService())->updateRescicion(
             Request::create('/updateRescicion', 'PUT', [
                 'id' => $id,
                 'fecha_verificacion' => null,
@@ -336,9 +345,13 @@ it('ADVERSARIAL updateRescicion registra fecha_carga aunque la observación qued
             ])
         );
 
-        $fila = $conexion->table('historial_estado_rescicion')->where('id', $id)->first();
+        $original = $conexion->table('historial_estado_rescicion')->where('id', $id)->first();
+        $nueva = $conexion->table('historial_estado_rescicion')->where('id', $resultado['data']->id)->first();
 
-        expect($fila->fecha_carga)->not->toBeNull();
+        expect($original->fecha_carga)->toBeNull()
+            ->and($nueva)->not->toBeNull()
+            ->and((int) $nueva->id)->not->toBe((int) $id)
+            ->and($nueva->fecha_carga)->not->toBeNull();
     } finally {
         $conexion->rollBack();
     }

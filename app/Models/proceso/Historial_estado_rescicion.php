@@ -9,15 +9,17 @@ use Illuminate\Database\Eloquent\Model;
 /**
  * Historial de cierres de contrato por rescisión anticipada o por vencimiento.
  *
- * Guarda una fila por propiedad y período cargado. `motivo` distingue el tipo
- * de cierre (`RESCICION` cuando la rescisión es anticipada; `VTO. CONTRATO`
- * cuando el cierre coincide con el vencimiento o no hay rescisión previa) y
- * `vencimiento_contrato` conserva la fecha efectiva de cierre: la rescisión si
- * es anticipada, o el vencimiento en caso contrario. Los campos
- * `fecha_verificacion`, `verificado`, `fecha_cierre` y `observacion` se
- * completan a mano desde el modal de edición y `fecha_carga` guarda la fecha y
- * hora del comentario. La edición solo está habilitada para filas con motivo
- * `RESCICION`. `id_proceso_propiedad` identifica el ciclo (`proceso_propiedad`)
+ * Guarda una fila por cada versión cargada de una propiedad y período. `motivo`
+ * distingue el tipo de cierre (`RESCICION` cuando la rescisión es anticipada;
+ * `VTO. CONTRATO` cuando el cierre coincide con el vencimiento o no hay
+ * rescisión previa) y `vencimiento_contrato` conserva la fecha efectiva de
+ * cierre: la rescisión si es anticipada, o el vencimiento en caso contrario.
+ * Los campos `fecha_verificacion`, `verificado`, `fecha_cierre` y `observacion`
+ * se completan a mano desde el modal de edición y `fecha_carga` guarda la fecha
+ * y hora del comentario. Editar un registro crea una fila nueva y conserva la
+ * anterior; el listado muestra la versión de mayor ID. La edición solo está
+ * habilitada para filas con motivo `RESCICION`. `id_proceso_propiedad`
+ * identifica el ciclo (`proceso_propiedad`)
  * al que pertenece la fila, para aislar las observaciones de cada ciclo de
  * repactación/rescisión de una misma propiedad. Usa la conexión `mysql10`, de la
  * base de datos del proceso inmobiliario.

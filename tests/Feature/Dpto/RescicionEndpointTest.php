@@ -225,7 +225,7 @@ it('responde 400 al actualizar una rescisión inexistente', function () {
         ]);
 });
 
-it('permite actualizar una fila con motivo VTO. CONTRATO', function () {
+it('crea una nueva versión al actualizar una fila con motivo VTO. CONTRATO y conserva la original', function () {
     $usuario = Usuario::query()->first();
 
     if (! $usuario) {
@@ -241,10 +241,11 @@ it('permite actualizar una fila con motivo VTO. CONTRATO', function () {
             'motivo' => 'VTO. CONTRATO',
             'vencimiento_contrato' => '2026-12-31',
             'periodo_cargado' => '2026-12',
+            'observacion' => 'Observación original',
             'quien_modifico' => $usuario->id,
         ]);
 
-        $this->actingAs($usuario, 'api')
+        $response = $this->actingAs($usuario, 'api')
             ->putJson('/api/v1/updateRescicion', [
                 'id' => $id,
                 'fecha_verificacion' => '2026-12-10',
@@ -255,22 +256,393 @@ it('permite actualizar una fila con motivo VTO. CONTRATO', function () {
             ->assertStatus(200)
             ->assertJson([
                 'success' => true,
+                'message' => 'Rescisión actualizada correctamente.',
             ]);
 
-        $actualizado = DB::connection('mysql10')
+        $idNueva = (int) $response->json('data.id');
+
+        expect($idNueva)->not->toBe((int) $id)
+            ->and($response->json('data.observacion'))->toBe('Actualizado desde test VTO. CONTRATO')
+            ->and($response->json('data.fecha_verificacion'))->toBe('2026-12-10');
+
+        $original = DB::connection('mysql10')
             ->table('historial_estado_rescicion')
             ->where('id', $id)
             ->first();
 
-        expect($actualizado->fecha_verificacion)->toBe('2026-12-10');
-        expect((int) $actualizado->verificado)->toBe((int) $usuario->id);
-        expect($actualizado->fecha_cierre)->toBe('2026-12-16');
-        expect($actualizado->observacion)->toBe('Actualizado desde test VTO. CONTRATO');
-        expect((int) $actualizado->quien_modifico)->toBe((int) $usuario->id);
-        expect($actualizado->fecha_carga)->not->toBeNull();
+        expect($original->fecha_verificacion)->toBeNull()
+            ->and($original->verificado)->toBeNull()
+            ->and($original->fecha_cierre)->toBeNull()
+            ->and($original->observacion)->toBe('Observación original')
+            ->and($original->fecha_carga)->toBeNull()
+            ->and((int) $original->quien_modifico)->toBe((int) $usuario->id);
+
+        $nueva = DB::connection('mysql10')
+            ->table('historial_estado_rescicion')
+            ->where('id', $idNueva)
+            ->first();
+
+        expect((int) $nueva->empresa_id)->toBe(1)
+            ->and((int) $nueva->propiedad_id)->toBe(999999)
+            ->and($nueva->motivo)->toBe('VTO. CONTRATO')
+            ->and($nueva->vencimiento_contrato)->toBe('2026-12-31')
+            ->and($nueva->periodo_cargado)->toBe('2026-12')
+            ->and($nueva->fecha_verificacion)->toBe('2026-12-10')
+            ->and((int) $nueva->verificado)->toBe((int) $usuario->id)
+            ->and($nueva->fecha_cierre)->toBe('2026-12-16')
+            ->and($nueva->observacion)->toBe('Actualizado desde test VTO. CONTRATO')
+            ->and((int) $nueva->quien_modifico)->toBe((int) $usuario->id)
+            ->and($nueva->fecha_carga)->not->toBeNull();
     } finally {
         DB::connection('mysql10')->rollBack();
     }
+});
+
+it('conserva la observación anterior en la fila original y permite nueva observación o null en la nueva versión', function () {
+    $usuario = Usuario::query()->first();
+
+    if (! $usuario) {
+        $this->markTestSkipped('La base configurada no tiene usuarios.');
+    }
+
+    DB::connection('mysql10')->beginTransaction();
+
+    try {
+        $idOriginal = DB::connection('mysql10')->table('historial_estado_rescicion')->insertGetId([
+            'empresa_id' => 1,
+            'propiedad_id' => 999998,
+            'motivo' => 'RESCICION',
+            'vencimiento_contrato' => '2026-12-31',
+            'periodo_cargado' => '2026-12',
+            'observacion' => 'Observación inicial',
+            'quien_modifico' => $usuario->id,
+        ]);
+
+        $primera = $this->actingAs($usuario, 'api')
+            ->putJson('/api/v1/updateRescicion', [
+                'id' => $idOriginal,
+                'fecha_verificacion' => '2026-12-10',
+                'verificado' => null,
+                'fecha_cierre' => null,
+                'observacion' => 'Observación intermedia',
+            ])
+            ->assertOk();
+
+        $idIntermedia = (int) $primera->json('data.id');
+
+        $segunda = $this->actingAs($usuario, 'api')
+            ->putJson('/api/v1/updateRescicion', [
+                'id' => $idIntermedia,
+                'fecha_verificacion' => null,
+                'verificado' => null,
+                'fecha_cierre' => null,
+                'observacion' => null,
+            ])
+            ->assertOk();
+
+        $idFinal = (int) $segunda->json('data.id');
+
+        expect($idFinal)->not->toBe($idIntermedia)
+            ->and($idIntermedia)->not->toBe((int) $idOriginal);
+
+        $original = DB::connection('mysql10')->table('historial_estado_rescicion')->where('id', $idOriginal)->first();
+        $intermedia = DB::connection('mysql10')->table('historial_estado_rescicion')->where('id', $idIntermedia)->first();
+        $final = DB::connection('mysql10')->table('historial_estado_rescicion')->where('id', $idFinal)->first();
+
+        expect($original->observacion)->toBe('Observación inicial')
+            ->and($intermedia->observacion)->toBe('Observación intermedia')
+            ->and($final->observacion)->toBeNull()
+            ->and($final->fecha_verificacion)->toBeNull();
+    } finally {
+        DB::connection('mysql10')->rollBack();
+    }
+});
+
+it('muestra la última versión en el listado filtrado de rescisiones', function () {
+    $usuario = Usuario::query()->first();
+    $propiedad = DB::connection('mysql')
+        ->table('empresa_propiedad')
+        ->value('propiedad_id');
+
+    if (! $usuario || ! $propiedad) {
+        $this->markTestSkipped('La base configurada no tiene usuarios o propiedades de empresa.');
+    }
+
+    $conexion = DB::connection('mysql10');
+    $conexion->beginTransaction();
+
+    try {
+        $periodosOcupados = $conexion->table('historial_estado_rescicion')
+            ->where('periodo_cargado', 'like', '2099-%')
+            ->pluck('periodo_cargado')
+            ->all();
+
+        $periodo = null;
+
+        foreach (range(1, 12) as $mes) {
+            $candidato = sprintf('2099-%02d', $mes);
+
+            if (! in_array($candidato, $periodosOcupados, true)) {
+                $periodo = $candidato;
+                break;
+            }
+        }
+
+        if ($periodo === null) {
+            $this->markTestSkipped('No hay un período ficticio libre en 2099.');
+        }
+
+        [$anio, $mes] = array_map('intval', explode('-', $periodo));
+
+        $idOriginal = $conexion->table('historial_estado_rescicion')->insertGetId([
+            'empresa_id' => 1,
+            'propiedad_id' => $propiedad,
+            'motivo' => 'RESCICION',
+            'vencimiento_contrato' => '2099-12-31',
+            'periodo_cargado' => $periodo,
+            'observacion' => 'Versión original',
+            'quien_modifico' => $usuario->id,
+        ]);
+
+        $response = $this->actingAs($usuario, 'api')
+            ->putJson('/api/v1/updateRescicion', [
+                'id' => $idOriginal,
+                'fecha_verificacion' => '2099-05-10',
+                'verificado' => $usuario->id,
+                'fecha_cierre' => '2099-05-15',
+                'observacion' => 'Versión final',
+            ])
+            ->assertOk();
+
+        $idNueva = (int) $response->json('data.id');
+
+        $filas = (new RescicionService())->getRescisionesFiltrado(
+            Request::create('/getRescisionesFiltrado', 'GET', ['anio' => $anio, 'mes' => $mes])
+        );
+
+        $ids = collect($filas)->pluck('id')->map(fn($id) => (int) $id)->all();
+
+        expect($ids)->toContain($idNueva)
+            ->and($ids)->not->toContain((int) $idOriginal);
+
+        $filaPropiedad = collect($filas)->firstWhere('propiedadId', (int) $propiedad);
+
+        expect($filaPropiedad)->not->toBeNull()
+            ->and((int) $filaPropiedad['id'])->toBe($idNueva)
+            ->and($filaPropiedad['observacion'])->toBe('Versión final')
+            ->and($filaPropiedad['fechaVerificacion'])->toBe('2099-05-10');
+    } finally {
+        $conexion->rollBack();
+    }
+});
+
+it('devuelve ambas versiones en getObservacionesRescicion tras actualizar', function () {
+    $usuario = Usuario::query()->first();
+
+    if (! $usuario) {
+        $this->markTestSkipped('La base configurada no tiene usuarios.');
+    }
+
+    $conexion = DB::connection('mysql10');
+    $conexion->beginTransaction();
+
+    try {
+        $propiedadId = 999997;
+        $periodo = '2099-04';
+
+        $idOriginal = $conexion->table('historial_estado_rescicion')->insertGetId([
+            'empresa_id' => 1,
+            'propiedad_id' => $propiedadId,
+            'periodo_cargado' => $periodo,
+            'motivo' => 'RESCICION',
+            'vencimiento_contrato' => '2099-04-30',
+            'observacion' => 'Original en historial',
+            'quien_modifico' => $usuario->id,
+            'fecha_carga' => '2099-04-01 10:00:00',
+        ]);
+
+        $response = $this->actingAs($usuario, 'api')
+            ->putJson('/api/v1/updateRescicion', [
+                'id' => $idOriginal,
+                'fecha_verificacion' => null,
+                'verificado' => null,
+                'fecha_cierre' => null,
+                'observacion' => 'Nueva en historial',
+            ])
+            ->assertOk();
+
+        $idNueva = (int) $response->json('data.id');
+
+        $resultado = (new RescicionService())->getObservacionesRescicion(
+            Request::create('/getObservacionesRescicion', 'GET', ['id' => $idOriginal])
+        );
+
+        $rescisiones = $resultado['data']['rescisiones'];
+
+        expect($rescisiones)->toHaveCount(2)
+            ->and((int) $rescisiones[0]['id'])->toBe($idNueva)
+            ->and($rescisiones[0]['observacion'])->toBe('Nueva en historial')
+            ->and($rescisiones[0]['cargadoPor'])->toBe($usuario->username)
+            ->and((int) $rescisiones[1]['id'])->toBe((int) $idOriginal)
+            ->and($rescisiones[1]['observacion'])->toBe('Original en historial')
+            ->and($rescisiones[1]['cargadoPor'])->toBe($usuario->username);
+    } finally {
+        $conexion->rollBack();
+    }
+});
+
+it('copia id_proceso_propiedad en la nueva versión y obtenerObservacionesPorProceso devuelve ambas', function () {
+    $usuario = Usuario::query()->first();
+
+    if (! $usuario) {
+        $this->markTestSkipped('La base configurada no tiene usuarios.');
+    }
+
+    $conexion = DB::connection('mysql10');
+    $conexion->beginTransaction();
+
+    try {
+        $idProceso = 999999983;
+
+        $idOriginal = $conexion->table('historial_estado_rescicion')->insertGetId([
+            'empresa_id' => 1,
+            'propiedad_id' => 999996,
+            'id_proceso_propiedad' => $idProceso,
+            'periodo_cargado' => '2099-03',
+            'motivo' => 'RESCICION',
+            'vencimiento_contrato' => '2099-03-31',
+            'observacion' => 'Original del proceso',
+            'quien_modifico' => $usuario->id,
+            'fecha_carga' => '2099-03-01 10:00:00',
+        ]);
+
+        $response = $this->actingAs($usuario, 'api')
+            ->putJson('/api/v1/updateRescicion', [
+                'id' => $idOriginal,
+                'fecha_verificacion' => null,
+                'verificado' => null,
+                'fecha_cierre' => null,
+                'observacion' => 'Nueva del proceso',
+            ])
+            ->assertOk();
+
+        $idNueva = (int) $response->json('data.id');
+
+        $nueva = $conexion->table('historial_estado_rescicion')->where('id', $idNueva)->first();
+
+        expect((int) $nueva->id_proceso_propiedad)->toBe($idProceso);
+
+        $resultado = (new RescicionService())->obtenerObservacionesPorProceso($idProceso);
+        $rescisiones = $resultado['rescisiones'];
+
+        expect($rescisiones)->toHaveCount(2)
+            ->and((int) $rescisiones[0]['id'])->toBe($idNueva)
+            ->and($rescisiones[0]['observacion'])->toBe('Nueva del proceso')
+            ->and((int) $rescisiones[1]['id'])->toBe((int) $idOriginal)
+            ->and($rescisiones[1]['observacion'])->toBe('Original del proceso');
+    } finally {
+        $conexion->rollBack();
+    }
+});
+
+it('registra quien_modifico con el usuario autenticado al actualizar', function () {
+    $usuarios = Usuario::query()->limit(2)->get();
+
+    if ($usuarios->count() < 2) {
+        $this->markTestSkipped('La base configurada no tiene al menos dos usuarios.');
+    }
+
+    $usuarioOriginal = $usuarios[0];
+    $usuarioAutenticado = $usuarios[1];
+
+    $conexion = DB::connection('mysql10');
+    $conexion->beginTransaction();
+
+    try {
+        $idOriginal = $conexion->table('historial_estado_rescicion')->insertGetId([
+            'empresa_id' => 1,
+            'propiedad_id' => 999995,
+            'periodo_cargado' => '2099-02',
+            'motivo' => 'RESCICION',
+            'vencimiento_contrato' => '2099-02-28',
+            'quien_modifico' => $usuarioOriginal->id,
+        ]);
+
+        $response = $this->actingAs($usuarioAutenticado, 'api')
+            ->putJson('/api/v1/updateRescicion', [
+                'id' => $idOriginal,
+                'fecha_verificacion' => null,
+                'verificado' => null,
+                'fecha_cierre' => null,
+                'observacion' => 'Con usuario autenticado',
+            ])
+            ->assertOk();
+
+        $idConAutenticado = (int) $response->json('data.id');
+
+        $nuevaAutenticada = $conexion->table('historial_estado_rescicion')->where('id', $idConAutenticado)->first();
+        $original = $conexion->table('historial_estado_rescicion')->where('id', $idOriginal)->first();
+
+        expect((int) $nuevaAutenticada->quien_modifico)->toBe((int) $usuarioAutenticado->id)
+            ->and((int) $original->quien_modifico)->toBe((int) $usuarioOriginal->id);
+    } finally {
+        $conexion->rollBack();
+    }
+});
+
+it('conserva quien_modifico de la fila original cuando no hay usuario autenticado', function () {
+    $usuario = Usuario::query()->first();
+
+    if (! $usuario) {
+        $this->markTestSkipped('La base configurada no tiene usuarios.');
+    }
+
+    $conexion = DB::connection('mysql10');
+    $conexion->beginTransaction();
+
+    try {
+        $idOriginal = $conexion->table('historial_estado_rescicion')->insertGetId([
+            'empresa_id' => 1,
+            'propiedad_id' => 999994,
+            'periodo_cargado' => '2099-01',
+            'motivo' => 'RESCICION',
+            'vencimiento_contrato' => '2099-01-31',
+            'quien_modifico' => $usuario->id,
+        ]);
+
+        $resultado = (new RescicionService())->updateRescicion(
+            Request::create('/updateRescicion', 'PUT', [
+                'id' => $idOriginal,
+                'fecha_verificacion' => null,
+                'verificado' => null,
+                'fecha_cierre' => null,
+                'observacion' => 'Sin usuario autenticado',
+            ])
+        );
+
+        $idNueva = (int) $resultado['data']->id;
+        $nueva = $conexion->table('historial_estado_rescicion')->where('id', $idNueva)->first();
+
+        expect((int) $nueva->quien_modifico)->toBe((int) $usuario->id);
+    } finally {
+        $conexion->rollBack();
+    }
+});
+
+it('valida que el usuario verificador exista al actualizar una rescisión', function () {
+    $usuario = Usuario::query()->first();
+
+    if (! $usuario) {
+        $this->markTestSkipped('La base configurada no tiene usuarios.');
+    }
+
+    $this->actingAs($usuario, 'api')
+        ->putJson('/api/v1/updateRescicion', [
+            'id' => 1,
+            'verificado' => 999999999,
+        ])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['verificado']);
 });
 
 it('consulta los contratos de rescisión sin escribir en la base', function () {

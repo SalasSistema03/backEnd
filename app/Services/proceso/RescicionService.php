@@ -241,14 +241,16 @@ class RescicionService extends RepactadoService
     }
 
     /**
-     * Actualiza los cuatro campos manuales de una fila del listado de rescisiones.
+     * Registra una nueva versión de los cuatro campos manuales de una rescisión.
      *
-     * La edición pisa la misma fila (tanto `RESCICION` como `VTO. CONTRATO`),
-     * registra al usuario autenticado en `quien_modifico` y guarda en
-     * `fecha_carga` la fecha y hora del comentario. No se crea una versión nueva.
+     * La edición crea una fila nueva en `historial_estado_rescicion` (tanto para
+     * `RESCICION` como para `VTO. CONTRATO`) copiando los datos de origen de la
+     * fila seleccionada, conserva la fila original sin modificarla, registra al
+     * usuario autenticado en `quien_modifico` y guarda en `fecha_carga` la fecha
+     * y hora del comentario. El listado muestra la versión de mayor ID.
      *
      * @param Request $request ID de la fila y campos editables.
-     * @return array Estructura con success, message y data.
+     * @return array Estructura con success, message y data (fila nueva).
      * @throws ValidationException Cuando el usuario verificador no existe.
      * @throws \RuntimeException Cuando la fila solicitada no existe.
      */
@@ -269,25 +271,34 @@ class RescicionService extends RepactadoService
         }
 
         $historial = DB::connection('mysql10')->transaction(function () use ($datos) {
-            $historial = Historial_estado_rescicion::query()
+            $original = Historial_estado_rescicion::query()
                 ->lockForUpdate()
                 ->find($datos['id']);
 
-            if (!$historial) {
+            if (!$original) {
                 throw new \RuntimeException($this->mensajeNoExiste());
             }
 
-            $historial->fill([
+            // La edición versiona el historial: se crea una fila nueva con los
+            // datos de origen y los campos editados, sin tocar la original.
+            $nuevaVersion = new Historial_estado_rescicion();
+            $nuevaVersion->fill([
+                'empresa_id' => $original->empresa_id,
+                'propiedad_id' => $original->propiedad_id,
+                'id_proceso_propiedad' => $original->id_proceso_propiedad,
+                'periodo_cargado' => $original->periodo_cargado,
+                'motivo' => $original->motivo,
+                'vencimiento_contrato' => $original->vencimiento_contrato,
                 'fecha_verificacion' => $datos['fecha_verificacion'] ?? null,
                 'verificado' => $datos['verificado'] ?? null,
                 'fecha_cierre' => $datos['fecha_cierre'] ?? null,
                 'observacion' => $datos['observacion'] ?? null,
                 'fecha_carga' => now(),
-                'quien_modifico' => auth('api')->id() ?? $historial->quien_modifico,
+                'quien_modifico' => auth('api')->id() ?? $original->quien_modifico,
             ]);
-            $historial->save();
+            $nuevaVersion->save();
 
-            return $historial;
+            return $nuevaVersion;
         });
 
         return [
