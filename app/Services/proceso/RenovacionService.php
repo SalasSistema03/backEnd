@@ -16,7 +16,8 @@ use Illuminate\Validation\Rule;
  * Reutiliza el listado de RepactadoService sobre `historial_estado_repactado`
  * y devuelve todos los repactados del período, sin filtrar por condición. Cada
  * fila se enriquece con la última versión de `historial_estado_renovacion`, el
- * gestor del repactado y el domicilio completo de la propiedad.
+ * gestor de esa última versión (o el del repactado si no hay renovación) y el
+ * domicilio completo de la propiedad.
  */
 class RenovacionService extends RepactadoService
 {
@@ -41,7 +42,9 @@ class RenovacionService extends RepactadoService
      * alias de `direccion`. Exige al menos un filtro. Devuelve todos los
      * repactados sin importar su condición. Sobre cada fila devuelta por el
      * listado base se fusiona la última versión de
-     * `historial_estado_renovacion` (mayor ID) del repactado.
+     * `historial_estado_renovacion` (mayor ID) del repactado. El campo
+     * `gestorRepactado` expone el usuario de esa última versión de renovación o,
+     * si el repactado aún no tiene renovaciones, el del repactado.
      *
      * @param Request $request Filtros del listado.
      * @return array Filas en formato camelCase con los campos de renovación.
@@ -119,7 +122,13 @@ class RenovacionService extends RepactadoService
             // `observacionesRepactado` para reservar `observaciones` a la renovación.
             $fila['observacionesRepactado'] = $fila['observaciones'] ?? null;
             $fila['observaciones'] = $renovacion?->observaciones;
-            $fila['gestorRepactado'] = $usuarios->get($repactado?->quien_guardo)?->username;
+            // El gestor visible es el último que guardó la renovación; solo si el
+            // repactado aún no tiene versiones de renovación se usa su gestor, sin
+            // caer al del repactado cuando la renovación existe pero no registró usuario.
+            $gestorId = $renovacion ? $renovacion->quien_guardo : $repactado?->quien_guardo;
+            $fila['gestorRepactado'] = $gestorId !== null
+                ? $usuarios->get($gestorId)?->username
+                : null;
             $fila['domicilioCompleto'] = $this->armarDomicilioCompleto($propiedad);
             $fila['renovacionId'] = $renovacion?->id;
             $fila['pedidoDocumentacion'] = $renovacion?->pedido_documentacion;
@@ -168,10 +177,20 @@ class RenovacionService extends RepactadoService
                 throw new \RuntimeException('El repactado seleccionado no existe.');
             }
 
+            // Si el cliente envía el ID de una versión reemplazada, la renovación se
+            // cuelga de la versión vigente (mayor ID de la misma propiedad y período)
+            // para que el listado la encuentre bajo el repactado actual.
+            $vigente = Historial_estado_repactado::query()
+                ->where('propiedad_id', $repactado->propiedad_id)
+                ->where('periodo_cargado', $repactado->periodo_cargado)
+                ->lockForUpdate()
+                ->orderByDesc('id')
+                ->first() ?: $repactado;
+
             return Historial_estado_renovacion::create([
-                'id_historial_estado_repactado' => $repactado->id,
-                'id_proceso_propiedad' => $repactado->id_proceso_propiedad,
-                'propiedad_id' => $repactado->propiedad_id,
+                'id_historial_estado_repactado' => $vigente->id,
+                'id_proceso_propiedad' => $vigente->id_proceso_propiedad,
+                'propiedad_id' => $vigente->propiedad_id,
                 'pedido_documentacion' => $datos['pedido_documentacion'] ?? null,
                 'documentacion_completa' => $datos['documentacion_completa'] ?? null,
                 'fecha_preaprobacion' => $datos['fecha_preaprobacion'] ?? null,

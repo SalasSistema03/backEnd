@@ -11,6 +11,7 @@ use App\Models\At_cl\Empresas_propiedades;
 use App\Models\At_cl\Propiedad;
 use App\Models\At_cl\Tasacion;
 use App\Models\proceso\Historial_estado_repactado;
+use App\Models\proceso\Historial_estado_renovacion;
 use App\Models\proceso\Historial_estado_rescicion;
 use App\Models\proceso\Estado_repactado;
 use App\Models\proceso\Proceso_propiedad;
@@ -748,6 +749,22 @@ class RepactadoService
                 throw new \RuntimeException($this->mensajeNoExiste());
             }
 
+            // Si se reenvía la actualización con el ID de una versión reemplazada, se
+            // toma como base la versión vigente (mayor ID de la misma propiedad y
+            // período) para no crear una rama que oculte la versión actual.
+            if ($historial instanceof Historial_estado_repactado) {
+                $vigente = Historial_estado_repactado::query()
+                    ->where('propiedad_id', $historial->propiedad_id)
+                    ->where('periodo_cargado', $historial->periodo_cargado)
+                    ->lockForUpdate()
+                    ->orderByDesc('id')
+                    ->first();
+
+                if ($vigente) {
+                    $historial = $vigente;
+                }
+            }
+
             $estado = Estado_repactado::find($datos['estado']);
 
             if (!$estado) {
@@ -1158,8 +1175,10 @@ class RepactadoService
     /**
      * Actualiza las referencias externas al historial reemplazado.
      *
-     * El repactado mueve proceso_propiedad al nuevo historial; las rescisiones
-     * no tocan esa relación.
+     * El repactado mueve proceso_propiedad al nuevo historial y re-vincula las
+     * versiones de `historial_estado_renovacion` del repactado anterior para que el
+     * listado de renovaciones siga encontrándolas con el nuevo ID; las rescisiones
+     * no tocan estas relaciones.
      *
      * @param \Illuminate\Database\Eloquent\Model $historial Historial anterior.
      * @param \Illuminate\Database\Eloquent\Model $nuevoHistorial Historial nuevo.
@@ -1169,6 +1188,21 @@ class RepactadoService
     {
         Proceso_propiedad::where('id_historial_estado_repactado', $historial->id)
             ->update(['id_historial_estado_repactado' => $nuevoHistorial->id]);
+
+        // Solo el historial de repactado tiene renovaciones asociadas; se condiciona
+        // al tipo para no mover referencias si el hook se usa desde otro modo. Se
+        // mueven todas las versiones colgadas de cualquier versión previa del mismo
+        // repactado (misma propiedad y período), no solo las del ID inmediato anterior.
+        if ($historial instanceof Historial_estado_repactado && $nuevoHistorial instanceof Historial_estado_repactado) {
+            $idsRepactado = Historial_estado_repactado::query()
+                ->where('propiedad_id', $nuevoHistorial->propiedad_id)
+                ->where('periodo_cargado', $nuevoHistorial->periodo_cargado)
+                ->pluck('id')
+                ->all();
+
+            Historial_estado_renovacion::whereIn('id_historial_estado_repactado', $idsRepactado)
+                ->update(['id_historial_estado_repactado' => $nuevoHistorial->id]);
+        }
     }
 
     /**
